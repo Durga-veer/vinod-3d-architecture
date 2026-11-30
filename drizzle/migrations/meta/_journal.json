@@ -29,6 +29,13 @@
       "when": 1796062700600,
       "tag": "0003_harden_enquiry_leads_and_client_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796063332448,
+      "tag": "0004_create_site_settings_rate_cards_and_portfolio",
+      "breakpoints": true
     }
   ]
 }
