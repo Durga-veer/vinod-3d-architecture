@@ -18,9 +18,15 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Sign In | Vinod Constructions" },
-      { name: "description", content: "Sign in to the Vinod Constructions client portal or admin dashboard." },
+      {
+        name: "description",
+        content: "Sign in to the Vinod Constructions client portal or admin dashboard.",
+      },
       { property: "og:title", content: "Sign In | Vinod Constructions" },
-      { property: "og:description", content: "Access your project stage, documents, or enquiry leads." },
+      {
+        property: "og:description",
+        content: "Access your project stage, documents, or enquiry leads.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -94,7 +100,8 @@ function AuthPage() {
     }
   }
 
-  async function handleOAuth(provider: "google" | "lovable") {
+  // Google only: clients of a construction firm shouldn't be offered a Lovable account sign-in.
+  async function handleOAuth(provider: "google") {
     setError(null);
     setBusy(true);
     try {
@@ -116,7 +123,11 @@ function AuthPage() {
 
       <div className="glass w-full max-w-md rounded-2xl p-6 shadow-rim md:p-8">
         <h1 className="font-display text-3xl">
-          {mode === "signin" ? "Client & Admin Sign In" : mode === "signup" ? "Create Client Account" : "Reset Password"}
+          {mode === "signin"
+            ? "Client & Admin Sign In"
+            : mode === "signup"
+              ? "Create Client Account"
+              : "Reset Password"}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {mode === "signin"
@@ -127,12 +138,18 @@ function AuthPage() {
         </p>
 
         {error && (
-          <p role="alert" className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-foreground">
+          <p
+            role="alert"
+            className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-foreground"
+          >
             {error}
           </p>
         )}
         {notice && (
-          <p role="status" className="mt-4 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm text-foreground">
+          <p
+            role="status"
+            className="mt-4 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm text-foreground"
+          >
             {notice}
           </p>
         )}
@@ -184,7 +201,13 @@ function AuthPage() {
             disabled={busy}
             className="btn-shine mt-1 rounded-md bg-gradient-bronze px-5 py-3 font-semibold text-primary-foreground transition hover:shadow-rim disabled:opacity-60"
           >
-            {busy ? "Please wait…" : mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send reset link"}
+            {busy
+              ? "Please wait…"
+              : mode === "signin"
+                ? "Sign in"
+                : mode === "signup"
+                  ? "Create account"
+                  : "Send reset link"}
           </button>
         </form>
 
@@ -198,29 +221,33 @@ function AuthPage() {
             >
               Continue with Google
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleOAuth("lovable")}
-              className="rounded-md border border-border px-4 py-2.5 text-sm font-medium transition hover:border-primary disabled:opacity-60"
-            >
-              Continue with Lovable
-            </button>
           </div>
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           {mode === "signin" ? (
             <>
-              <button type="button" onClick={() => setMode("signup")} className="underline hover:text-foreground">
+              <button
+                type="button"
+                onClick={() => setMode("signup")}
+                className="underline hover:text-foreground"
+              >
                 Need an account? Sign up
               </button>
-              <button type="button" onClick={() => setMode("forgot")} className="underline hover:text-foreground">
+              <button
+                type="button"
+                onClick={() => setMode("forgot")}
+                className="underline hover:text-foreground"
+              >
                 Forgot password?
               </button>
             </>
           ) : (
-            <button type="button" onClick={() => setMode("signin")} className="underline hover:text-foreground">
+            <button
+              type="button"
+              onClick={() => setMode("signin")}
+              className="underline hover:text-foreground"
+            >
               Back to sign in
             </button>
           )}

@@ -1,8 +1,19 @@
-import { useState } from "react";
-import { AREA_MAX, AREA_MIN, MAX_BUDGET, MIN_BUDGET, RATES, type RateKey } from "@/config/site";
+import { useServerFn } from "@tanstack/react-start";
+import { useRef, useState } from "react";
+import {
+  AREA_MAX,
+  AREA_MIN,
+  MAX_BUDGET,
+  MIN_BUDGET,
+  PHONE_PATTERN,
+  RATES,
+  type RateKey,
+} from "@/config/site";
 import { estimate, formatRange } from "@/lib/estimate";
+import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps, useTween, vars } from "@/lib/motion";
 import { waLink } from "@/lib/whatsapp";
+import { HoneypotField } from "./HoneypotField";
 import { WhatsAppIcon } from "./icons";
 import { SceneSection, SectionHeading } from "./section";
 
@@ -31,7 +42,13 @@ export function Estimator({ reduced }: { reduced: boolean }) {
   const span = MAX_BUDGET - MIN_BUDGET;
   const left = ((tLo - MIN_BUDGET) / span) * 100;
   const width = Math.max(2, ((tHi - tLo) / span) * 100);
+  const submitLead = useServerFn(submitEnquiryLead);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [saved, setSaved] = useState(false);
   const msg = `Hi Vinod Constructions, I used the cost estimator on your website.\nProject: ${type}\nBuilt-up area: ${area.toLocaleString("en-IN")} sq ft\nEstimate: ${range}\nTimeline: about ${est.months}–${est.months + 2} months\nPlease share a detailed quote.`;
+  const fullMsg = name.trim() ? `${msg}\nName: ${name.trim()}` : msg;
 
   return (
     <div className="glass estimator relative overflow-hidden rounded-2xl p-6 shadow-rim md:p-10">
@@ -149,15 +166,79 @@ export function Estimator({ reduced }: { reduced: boolean }) {
               <p className="mt-4 text-xs text-primary">Our projects start from ₹25 Lakhs.</p>
             )}
           </div>
-          <a
-            href={waLink(msg)}
-            target="_blank"
-            rel="noreferrer"
-            {...magnetProps(reduced)}
-            className="btn-shine mt-6 inline-flex items-center justify-center gap-2 rounded-md bg-gradient-bronze px-5 py-3 text-center font-semibold text-primary-foreground transition-transform duration-300 ease-out"
+          <form
+            ref={formRef}
+            className="relative mt-6 grid gap-2"
+            onSubmit={(e) => e.preventDefault()}
           >
-            <WhatsAppIcon /> Enquire on WhatsApp with this estimate
-          </a>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label htmlFor="e-name" className="sr-only">
+                Your name
+              </label>
+              <input
+                id="e-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+                placeholder="Your name"
+                className="field py-2.5 text-sm"
+              />
+              <label htmlFor="e-phone" className="sr-only">
+                Phone number
+              </label>
+              <input
+                id="e-phone"
+                required
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                pattern={PHONE_PATTERN}
+                title="Digits, spaces, + ( ) and - only"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Phone number"
+                className="field py-2.5 text-sm"
+              />
+            </div>
+            <HoneypotField />
+            {/* A real link (not window.open after an await) so popup blockers never stop WhatsApp;
+                the lead is saved in the background on the same click. */}
+            <a
+              href={waLink(fullMsg)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                const form = formRef.current;
+                if (form && !form.reportValidity()) {
+                  e.preventDefault();
+                  return;
+                }
+                const website = form ? String(new FormData(form).get("website") ?? "") : "";
+                submitLead({
+                  data: {
+                    name: name.trim(),
+                    phone: phone.trim(),
+                    projectType: type,
+                    details: `${area.toLocaleString("en-IN")} sq ft · ${range} · ${est.months}–${est.months + 2} months`,
+                    source: "estimator",
+                    website,
+                  },
+                })
+                  .then(() => setSaved(true))
+                  .catch(() => setSaved(false));
+              }}
+              {...magnetProps(reduced)}
+              className="btn-shine inline-flex items-center justify-center gap-2 rounded-md bg-gradient-bronze px-5 py-3 text-center font-semibold text-primary-foreground transition-transform duration-300 ease-out"
+            >
+              <WhatsAppIcon /> Enquire on WhatsApp with this estimate
+            </a>
+            {saved && (
+              <p role="status" className="text-xs text-primary">
+                Saved. Our team will follow up on this estimate.
+              </p>
+            )}
+          </form>
         </div>
       </div>
       <p className="relative mt-6 text-xs text-muted-foreground">

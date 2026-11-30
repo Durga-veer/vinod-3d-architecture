@@ -19,7 +19,10 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { title: "Admin Dashboard | Vinod Constructions" },
       { name: "description", content: "Manage enquiry leads and client construction projects." },
       { property: "og:title", content: "Admin Dashboard | Vinod Constructions" },
-      { property: "og:description", content: "Manage enquiry leads and client construction projects." },
+      {
+        property: "og:description",
+        content: "Manage enquiry leads and client construction projects.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -45,7 +48,7 @@ function AdminDashboardPage() {
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
   const [clientUserId, setClientUserId] = useState("");
-  const [stage, setStage] = useState<(typeof PROJECT_STAGES)[number]>("Foundation");
+  const [stage, setStage] = useState<(typeof PROJECT_STAGES)[number]>("Site marking");
   const [summary, setSummary] = useState("");
   const [docProjectId, setDocProjectId] = useState<string | null>(null);
   const [docTitle, setDocTitle] = useState("");
@@ -95,7 +98,10 @@ function AdminDashboardPage() {
             Vinod <span className="text-primary">Constructions</span>
           </Link>
           <div className="flex items-center gap-3 text-sm">
-            <Link to="/portal" className="rounded-md border border-border px-3 py-1.5 hover:border-primary">
+            <Link
+              to="/portal"
+              className="rounded-md border border-border px-3 py-1.5 hover:border-primary"
+            >
               Client Portal
             </Link>
             <button
@@ -116,9 +122,13 @@ function AdminDashboardPage() {
           <div className="glass max-w-lg rounded-2xl p-6 shadow-rim">
             <h1 className="font-display text-3xl">Admin access required</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              Your account does not have admin permission. Sign in with an admin account or return to your client portal.
+              Your account does not have admin permission. Sign in with an admin account or return
+              to your client portal.
             </p>
-            <Link to="/portal" className="mt-4 inline-block rounded-md bg-gradient-bronze px-4 py-2 text-sm font-semibold text-primary-foreground">
+            <Link
+              to="/portal"
+              className="mt-4 inline-block rounded-md bg-gradient-bronze px-4 py-2 text-sm font-semibold text-primary-foreground"
+            >
               Go to Client Portal
             </Link>
           </div>
@@ -134,7 +144,9 @@ function AdminDashboardPage() {
                   type="button"
                   onClick={() => setTab("leads")}
                   className={`rounded-md px-4 py-2 text-sm font-semibold ${
-                    tab === "leads" ? "bg-gradient-bronze text-primary-foreground" : "border border-border text-muted-foreground"
+                    tab === "leads"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
                   }`}
                 >
                   Enquiry Leads ({leadsQuery.data?.leads.length ?? 0})
@@ -143,7 +155,9 @@ function AdminDashboardPage() {
                   type="button"
                   onClick={() => setTab("projects")}
                   className={`rounded-md px-4 py-2 text-sm font-semibold ${
-                    tab === "projects" ? "bg-gradient-bronze text-primary-foreground" : "border border-border text-muted-foreground"
+                    tab === "projects"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
                   }`}
                 >
                   Client Projects ({projectsQuery.data?.projects.length ?? 0})
@@ -154,10 +168,15 @@ function AdminDashboardPage() {
             {tab === "leads" && (
               <div className="grid gap-3">
                 {leadsQuery.data?.leads.length === 0 && (
-                  <p className="glass rounded-xl p-6 text-sm text-muted-foreground">No enquiries yet.</p>
+                  <p className="glass rounded-xl p-6 text-sm text-muted-foreground">
+                    No enquiries yet.
+                  </p>
                 )}
                 {leadsQuery.data?.leads.map((lead) => (
-                  <article key={lead.id} className="glass flex flex-wrap items-start justify-between gap-4 rounded-xl p-5 shadow-rim">
+                  <article
+                    key={lead.id}
+                    className="glass flex flex-wrap items-start justify-between gap-4 rounded-xl p-5 shadow-rim"
+                  >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-display text-xl">{lead.name}</h2>
@@ -176,7 +195,10 @@ function AdminDashboardPage() {
                         value={lead.status}
                         onChange={async (e) => {
                           await setLeadStatus({
-                            data: { id: lead.id, status: e.target.value as "new" | "contacted" | "quoted" | "closed" },
+                            data: {
+                              id: lead.id,
+                              status: e.target.value as "new" | "contacted" | "quoted" | "closed",
+                            },
                           });
                           await queryClient.invalidateQueries({ queryKey: ["admin-leads"] });
                         }}
@@ -187,11 +209,16 @@ function AdminDashboardPage() {
                         <option value="quoted">Quoted</option>
                         <option value="closed">Closed</option>
                       </select>
-                      <a href={`tel:${lead.phone}`} className="rounded-md border border-border px-3 py-1.5 text-xs hover:border-primary">
+                      <a
+                        href={`tel:${lead.phone}`}
+                        className="rounded-md border border-border px-3 py-1.5 text-xs hover:border-primary"
+                      >
                         Call
                       </a>
                       <a
-                        href={waLink(`Hi ${lead.name}, following up on your ${lead.project_type} enquiry with Vinod Constructions.`)}
+                        href={waLink(
+                          `Hi ${lead.name}, following up on your ${lead.project_type} enquiry with Vinod Constructions.`,
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="rounded-md border border-border px-3 py-1.5 text-xs hover:border-primary"
@@ -206,11 +233,29 @@ function AdminDashboardPage() {
 
             {tab === "projects" && (
               <div className="space-y-6">
-                <form onSubmit={handleCreateProject} className="glass grid gap-3 rounded-2xl p-6 shadow-rim md:grid-cols-2">
+                <form
+                  onSubmit={handleCreateProject}
+                  className="glass grid gap-3 rounded-2xl p-6 shadow-rim md:grid-cols-2"
+                >
                   <h2 className="font-display text-2xl md:col-span-2">Assign New Client Project</h2>
-                  <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Project title (e.g. Jubilee Hills Villa)" className="field" />
-                  <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Location (e.g. Hyderabad)" className="field" />
-                  <select value={clientUserId} onChange={(e) => setClientUserId(e.target.value)} className="field">
+                  <input
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Project title (e.g. Jubilee Hills Villa)"
+                    className="field"
+                  />
+                  <input
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Location (e.g. Hyderabad)"
+                    className="field"
+                  />
+                  <select
+                    value={clientUserId}
+                    onChange={(e) => setClientUserId(e.target.value)}
+                    className="field"
+                  >
                     <option value="">Unassigned client</option>
                     {projectsQuery.data?.clients.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -218,14 +263,29 @@ function AdminDashboardPage() {
                       </option>
                     ))}
                   </select>
-                  <select value={stage} onChange={(e) => setStage(e.target.value as (typeof PROJECT_STAGES)[number])} className="field">
+                  <select
+                    value={stage}
+                    onChange={(e) => setStage(e.target.value as (typeof PROJECT_STAGES)[number])}
+                    className="field"
+                  >
                     {PROJECT_STAGES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
                     ))}
                   </select>
-                  <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} placeholder="Stage notes for the client…" className="field md:col-span-2" />
+                  <textarea
+                    value={summary}
+                    onChange={(e) => setSummary(e.target.value)}
+                    rows={2}
+                    placeholder="Stage notes for the client…"
+                    className="field md:col-span-2"
+                  />
                   <div className="md:col-span-2">
-                    <button type="submit" className="btn-shine rounded-md bg-gradient-bronze px-5 py-2.5 text-sm font-semibold text-primary-foreground">
+                    <button
+                      type="submit"
+                      className="btn-shine rounded-md bg-gradient-bronze px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+                    >
                       Create project
                     </button>
                   </div>
@@ -237,28 +297,44 @@ function AdminDashboardPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <h3 className="font-display text-xl">{p.title}</h3>
-                          {p.location && <p className="text-xs text-muted-foreground">{p.location}</p>}
+                          {p.location && (
+                            <p className="text-xs text-muted-foreground">{p.location}</p>
+                          )}
                         </div>
                         <select
                           aria-label={`Stage for ${p.title}`}
                           value={p.stage}
                           onChange={async (e) => {
                             await updateStage({
-                              data: { id: p.id, stage: e.target.value as (typeof PROJECT_STAGES)[number], summary: p.summary ?? "" },
+                              data: {
+                                id: p.id,
+                                stage: e.target.value as (typeof PROJECT_STAGES)[number],
+                                summary: p.summary ?? "",
+                              },
                             });
                             await queryClient.invalidateQueries({ queryKey: ["admin-projects"] });
                           }}
                           className="field py-1.5 text-xs"
                         >
                           {PROJECT_STAGES.map((s) => (
-                            <option key={s} value={s}>{s}</option>
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
                           ))}
                         </select>
                       </div>
                       <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-                        <span className="text-muted-foreground">Documents ({p.project_documents.length}):</span>
+                        <span className="text-muted-foreground">
+                          Documents ({p.project_documents.length}):
+                        </span>
                         {p.project_documents.map((d) => (
-                          <a key={d.id} href={d.file_url} target="_blank" rel="noopener noreferrer" className="rounded border border-border px-2 py-1 hover:border-primary">
+                          <a
+                            key={d.id}
+                            href={d.file_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded border border-border px-2 py-1 hover:border-primary"
+                          >
                             {d.title} ↗
                           </a>
                         ))}
@@ -271,11 +347,36 @@ function AdminDashboardPage() {
                         </button>
                       </div>
                       {docProjectId === p.id && (
-                        <form onSubmit={(e) => handleAddDoc(e, p.id)} className="mt-3 grid gap-2 sm:grid-cols-3">
-                          <input required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Document title" className="field py-1.5 text-xs" />
-                          <input required value={docCategory} onChange={(e) => setDocCategory(e.target.value)} placeholder="Category (Drawing, Approval…)" className="field py-1.5 text-xs" />
-                          <input required type="url" value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://..." className="field py-1.5 text-xs" />
-                          <button type="submit" className="rounded-md bg-gradient-bronze px-3 py-1.5 text-xs font-semibold text-primary-foreground sm:col-span-3 sm:w-fit">
+                        <form
+                          onSubmit={(e) => handleAddDoc(e, p.id)}
+                          className="mt-3 grid gap-2 sm:grid-cols-3"
+                        >
+                          <input
+                            required
+                            value={docTitle}
+                            onChange={(e) => setDocTitle(e.target.value)}
+                            placeholder="Document title"
+                            className="field py-1.5 text-xs"
+                          />
+                          <input
+                            required
+                            value={docCategory}
+                            onChange={(e) => setDocCategory(e.target.value)}
+                            placeholder="Category (Drawing, Approval…)"
+                            className="field py-1.5 text-xs"
+                          />
+                          <input
+                            required
+                            type="url"
+                            value={docUrl}
+                            onChange={(e) => setDocUrl(e.target.value)}
+                            placeholder="https://..."
+                            className="field py-1.5 text-xs"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-md bg-gradient-bronze px-3 py-1.5 text-xs font-semibold text-primary-foreground sm:col-span-3 sm:w-fit"
+                          >
                             Save document
                           </button>
                         </form>

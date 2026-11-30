@@ -6,10 +6,34 @@ import type { Database } from "@/integrations/supabase/types";
 
 const leadInputSchema = z.object({
   name: z.string().trim().min(1, "Please enter your name").max(100),
-  phone: z.string().trim().min(7, "Please enter a valid phone number").max(25),
+  phone: z
+    .string()
+    .trim()
+    .min(7, "Please enter a valid phone number")
+    .max(25)
+    .regex(/^[+\d][\d\s()-]*$/, "Please enter a valid phone number"),
   projectType: z.string().trim().min(1).max(80),
   details: z.string().trim().max(1000).optional().default(""),
+  /** Where the enquiry came from; stored as a prefix on `details` until a `source` column exists. */
+  source: z.enum(["contact", "estimator"]).optional().default("contact"),
+  /** Honeypot: a hidden field real visitors never fill in. */
+  website: z.string().max(200).optional().default(""),
 });
+
+export type LeadInput = z.input<typeof leadInputSchema>;
+
+/**
+ * Insert with the server-only service-role client when it's configured (Lovable Cloud
+ * provides it in production), so the public key needs no INSERT grant on the table.
+ * Falls back to the publishable key for local dev, where only that key is in .env.
+ */
+async function leadsWriter() {
+  if (process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return supabaseAdmin;
+  }
+  return createPublicSupabase();
+}
 
 const statusInputSchema = z.object({
   id: z.string().uuid(),
@@ -38,14 +62,22 @@ function createPublicSupabase() {
 export const submitEnquiryLead = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => leadInputSchema.parse(input))
   .handler(async ({ data }) => {
-    const supabase = createPublicSupabase();
+    // Bots fill every field; pretend success so they don't retry.
+    if (data.website) return { ok: true };
+    const details =
+      data.source === "estimator" ? `[Estimator] ${data.details}`.trim() : data.details;
+    const supabase = await leadsWriter();
     const { error } = await supabase.from("enquiry_leads").insert({
       name: data.name,
       phone: data.phone,
       project_type: data.projectType,
-      details: data.details || null,
+      details: details || null,
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      // Keep database details in the server log, never in the visitor's browser.
+      console.error("[leads] insert failed:", error.message);
+      throw new Error("We couldn't save your request right now.");
+    }
     return { ok: true };
   });
 

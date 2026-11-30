@@ -11,7 +11,10 @@ export const Route = createFileRoute("/_authenticated/portal")({
       { title: "Client Portal | Vinod Constructions" },
       { name: "description", content: "Track your construction project stage and documents." },
       { property: "og:title", content: "Client Portal | Vinod Constructions" },
-      { property: "og:description", content: "Track your construction project stage and documents." },
+      {
+        property: "og:description",
+        content: "Track your construction project stage and documents.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -71,7 +74,10 @@ function ClientPortalPage() {
           </Link>
           <div className="flex items-center gap-3 text-sm">
             {data?.isAdmin && (
-              <Link to="/admin" className="rounded-md border border-primary/50 px-3 py-1.5 text-primary hover:bg-primary/10">
+              <Link
+                to="/admin"
+                className="rounded-md border border-primary/50 px-3 py-1.5 text-primary hover:bg-primary/10"
+              >
                 Admin Dashboard
               </Link>
             )}
@@ -93,42 +99,55 @@ function ClientPortalPage() {
         </div>
 
         {isLoading && <p className="text-sm text-muted-foreground">Loading your projects…</p>}
-        {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error.message}
+          </p>
+        )}
 
         {data && data.projects.length === 0 && (
           <div className="glass rounded-2xl p-6 shadow-rim">
             <h2 className="font-display text-2xl">No projects assigned yet</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Once Vinod Constructions links your project to your account, your build stage and documents will appear here.
+              Once Vinod Constructions links your project to your account, your build stage and
+              documents will appear here.
             </p>
           </div>
         )}
 
         {data?.projects.map((project) => {
-          const activeIdx = PROJECT_STAGES.indexOf(project.stage as (typeof PROJECT_STAGES)[number]);
+          const activeIdx = PROJECT_STAGES.indexOf(
+            project.stage as (typeof PROJECT_STAGES)[number],
+          );
           return (
             <section key={project.id} className="glass rounded-2xl p-6 shadow-rim">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <h2 className="font-display text-2xl">{project.title}</h2>
-                  {project.location && <p className="text-sm text-muted-foreground">{project.location}</p>}
+                  {project.location && (
+                    <p className="text-sm text-muted-foreground">{project.location}</p>
+                  )}
                 </div>
                 <span className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
                   {project.stage}
                 </span>
               </div>
 
-              <ol className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <ol className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
                 {PROJECT_STAGES.map((stage, i) => {
                   const done = activeIdx >= i;
                   return (
                     <li
                       key={stage}
                       className={`rounded-lg border px-3 py-2 text-xs ${
-                        done ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground"
+                        done
+                          ? "border-primary bg-primary/15 text-foreground"
+                          : "border-border text-muted-foreground"
                       }`}
                     >
-                      <span className="block font-semibold">{i + 1}. {stage}</span>
+                      <span className="block font-semibold">
+                        {i + 1}. {stage}
+                      </span>
                     </li>
                   );
                 })}

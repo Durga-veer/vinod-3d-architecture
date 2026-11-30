@@ -13,6 +13,10 @@ import apartment from "@/assets/proj-apartment.jpg";
 export const PHONE = "+919849012345";
 export const PHONE_LABEL = "+91 98490 12345";
 
+/** HTML `pattern` for visitor phone inputs (browsers compile it with the `v` flag,
+ *  so ( ) - are escaped inside the class). Mirrors the server-side check in leads.functions. */
+export const PHONE_PATTERN = "[+0-9][0-9 \\(\\)\\-]{6,24}";
+
 export const nav = [
   ["services", "Services"],
   ["projects", "Projects"],

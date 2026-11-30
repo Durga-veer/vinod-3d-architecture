@@ -8,7 +8,10 @@ export const Route = createFileRoute("/reset-password")({
       { title: "Reset Password | Vinod Constructions" },
       { name: "description", content: "Set a new password for your Vinod Constructions account." },
       { property: "og:title", content: "Reset Password | Vinod Constructions" },
-      { property: "og:description", content: "Set a new password for your Vinod Constructions account." },
+      {
+        property: "og:description",
+        content: "Set a new password for your Vinod Constructions account.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -69,7 +72,10 @@ function ResetPasswordPage() {
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 grid gap-3">
             {error && (
-              <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+              <p
+                role="alert"
+                className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm"
+              >
                 {error}
               </p>
             )}

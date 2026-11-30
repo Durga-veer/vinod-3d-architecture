@@ -1,9 +1,10 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { PHONE, PHONE_LABEL, QUOTE_FORM_TYPES } from "@/config/site";
+import { PHONE, PHONE_LABEL, PHONE_PATTERN, QUOTE_FORM_TYPES } from "@/config/site";
 import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps } from "@/lib/motion";
 import { waLink } from "@/lib/whatsapp";
+import { HoneypotField } from "./HoneypotField";
 import { SceneSection, SectionHeading } from "./section";
 
 export function Contact({ reduced }: { reduced: boolean }) {
@@ -54,13 +55,17 @@ export function Contact({ reduced }: { reduced: boolean }) {
               const phone = String(f.get("phone") ?? "").trim();
               const projectType = String(f.get("type") ?? "").trim();
               const details = String(f.get("details") ?? "").trim();
+              const website = String(f.get("website") ?? "");
               try {
-                await submitLead({ data: { name, phone, projectType, details } });
+                await submitLead({ data: { name, phone, projectType, details, website } });
                 const msg = `Quote request\nName: ${name}\nPhone: ${phone}\nType: ${projectType}\nDetails: ${details}`;
                 setSubmittedMsg(msg);
                 form.reset();
-              } catch (err) {
-                setError(err instanceof Error ? err.message : "Could not save your request. Please try again.");
+              } catch {
+                // never show raw server/validation text to visitors
+                setError(
+                  "We couldn't send your request just now. Please try again, or message us on WhatsApp.",
+                );
               } finally {
                 setSubmitting(false);
               }
@@ -87,9 +92,12 @@ export function Contact({ reduced }: { reduced: boolean }) {
               type="tel"
               inputMode="tel"
               autoComplete="tel"
+              pattern={PHONE_PATTERN}
+              title="Digits, spaces, + ( ) and - only"
               placeholder="Phone number"
               className="field"
             />
+            <HoneypotField />
             <label htmlFor="q-type" className="sr-only">
               Project type
             </label>
@@ -117,12 +125,20 @@ export function Contact({ reduced }: { reduced: boolean }) {
             </button>
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {error}{" "}
+                <a href={waLink()} target="_blank" rel="noopener noreferrer" className="underline">
+                  Open WhatsApp ↗
+                </a>
               </p>
             )}
             {submittedMsg && (
-              <div role="status" className="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm">
-                <p className="font-medium text-foreground">Quote request saved. Our team will contact you soon.</p>
+              <div
+                role="status"
+                className="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm"
+              >
+                <p className="font-medium text-foreground">
+                  Quote request saved. Our team will contact you soon.
+                </p>
                 <a
                   href={waLink(submittedMsg)}
                   target="_blank"

@@ -2,11 +2,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+// Same seven stages as the homepage 3D construction story. The earlier five
+// (Foundation … Handover) are all included, so existing project rows stay valid.
 export const PROJECT_STAGES = [
+  "Site marking",
   "Foundation",
   "Brickwork",
   "Structure",
   "Finishing",
+  "Landscaping",
   "Handover",
 ] as const;
 
@@ -19,7 +23,7 @@ const createProjectSchema = z.object({
   clientUserId: z.string().uuid().nullable(),
   title: z.string().trim().min(2, "Project title is required").max(120),
   location: z.string().trim().max(120).optional().default(""),
-  stage: z.enum(PROJECT_STAGES).default("Foundation"),
+  stage: z.enum(PROJECT_STAGES).default("Site marking"),
   summary: z.string().trim().max(600).optional().default(""),
 });
 
@@ -37,7 +41,7 @@ const addDocSchema = z.object({
     .string()
     .trim()
     .url("Enter a valid https:// link")
-    .refine((u) => u.startsWith("https://") || u.startsWith("http://"), "Use an http(s) URL"),
+    .refine((u) => u.startsWith("https://"), "Use a secure https:// link"),
 });
 
 export const getMyPortalData = createServerFn({ method: "GET" })
@@ -71,14 +75,12 @@ export const updateMyProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => profileSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase
-      .from("profiles")
-      .upsert({
-        id: context.userId,
-        full_name: data.fullName,
-        phone: data.phone || null,
-        updated_at: new Date().toISOString(),
-      });
+    const { error } = await context.supabase.from("profiles").upsert({
+      id: context.userId,
+      full_name: data.fullName,
+      phone: data.phone || null,
+      updated_at: new Date().toISOString(),
+    });
     if (error) throw new Error(error.message);
     return { ok: true };
   });
