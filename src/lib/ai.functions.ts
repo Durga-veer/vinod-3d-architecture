@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
@@ -148,13 +147,14 @@ export const aiDiaryPolish = createServerFn({ method: "POST" })
     return { text: str(out.text, 2000) || data.note };
   });
 
-// ---------- public: website assistant ----------
+// ---------- signed-in: website assistant ----------
 
 export const askSiteAssistant = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => ({
     messages: sanitizeChat((input as { messages?: unknown })?.messages),
   }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     if (data.messages.length === 0) throw new Error("Please type a question.");
 
     const { createPublicSupabase } = await import("@/lib/public-supabase");
@@ -183,10 +183,7 @@ export const askSiteAssistant = createServerFn({ method: "POST" })
       ),
     };
 
-    const h = getRequest().headers;
-    const ip = h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-    const { runAi, visitorKey } = await ai();
-    const clientKey = await visitorKey(ip);
+    const { runAi } = await ai();
 
     const transcript = data.messages
       .map((m) => `${m.role === "user" ? "Visitor" : "Assistant"}: ${m.content}`)
@@ -194,7 +191,7 @@ export const askSiteAssistant = createServerFn({ method: "POST" })
     const reply = await guarded(() =>
       runAi({
         feature: "site_assistant",
-        actor: { clientKey },
+        actor: { userId: context.userId },
         system: siteAssistantSystem(facts),
         prompt: `Conversation so far:\n${transcript}\n\nWrite the assistant's next reply only.`,
         maxTokens: 350,

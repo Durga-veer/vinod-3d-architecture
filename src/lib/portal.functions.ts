@@ -107,7 +107,7 @@ export const getMyPortalData = createServerFn({ method: "GET" })
       };
     });
 
-    // one batch of 1-hour signed links for every visible photo
+    // one batch of short-lived (5-minute) signed links for every visible photo
     const paths = shaped.flatMap((p) =>
       p.updates.flatMap((u) => u.photos.map((ph) => ph.storage_path)),
     );
@@ -115,7 +115,7 @@ export const getMyPortalData = createServerFn({ method: "GET" })
     if (paths.length) {
       const { data: signed } = await context.supabase.storage
         .from("project-media")
-        .createSignedUrls(paths, 60 * 60);
+        .createSignedUrls(paths, 60 * 5);
       for (const s of signed ?? []) if (s.path && s.signedUrl) urls[s.path] = s.signedUrl;
     }
 

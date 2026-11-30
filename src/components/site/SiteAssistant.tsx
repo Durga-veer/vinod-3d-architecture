@@ -1,6 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
 import { PHONE_PATTERN } from "@/config/site";
+import { supabase } from "@/integrations/supabase/client";
 import { askSiteAssistant } from "@/lib/ai.functions";
 import type { ChatMessage } from "@/lib/ai-prompts";
 import { submitEnquiryLead } from "@/lib/leads.functions";
@@ -27,8 +29,24 @@ export function SiteAssistant() {
   const [error, setError] = useState<string | null>(null);
   const [leadForm, setLeadForm] = useState(false);
   const [leadSent, setLeadSent] = useState(false);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setSignedIn(Boolean(data.session));
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setSignedIn(Boolean(session));
+    });
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -111,7 +129,27 @@ export function SiteAssistant() {
 
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
             <Bubble role="assistant">{GREETING}</Bubble>
-            {messages.length === 0 && (
+            {signedIn === false && (
+              <div className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-xs">
+                <p className="mb-2">Sign in to chat with our AI assistant, or request a call back below.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to="/auth"
+                    className="rounded-md bg-gradient-bronze px-3 py-1.5 font-semibold text-primary-foreground"
+                  >
+                    Sign in
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setLeadForm(true)}
+                    className="rounded-md border border-primary/40 px-3 py-1.5 text-primary hover:bg-primary/10"
+                  >
+                    Request a call back
+                  </button>
+                </div>
+              </div>
+            )}
+            {messages.length === 0 && signedIn !== false && (
               <div className="flex flex-wrap gap-2">
                 {STARTERS.map((s) => (
                   <button
@@ -235,12 +273,13 @@ export function SiteAssistant() {
               value={input}
               maxLength={500}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Type your question…"
+              disabled={signedIn === false}
+              placeholder={signedIn === false ? "Sign in to ask a question…" : "Type your question…"}
               className="field flex-1 py-2 text-sm"
             />
             <button
               type="submit"
-              disabled={busy || !input.trim()}
+              disabled={busy || !input.trim() || signedIn === false}
               className="rounded-md bg-gradient-bronze px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
             >
               Send

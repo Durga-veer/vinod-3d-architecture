@@ -15,7 +15,7 @@ import { quoteTotals } from "@/lib/quote-math";
 type Ctx = { supabase: SupabaseClient<Database>; userId: string };
 
 export const MEDIA_BUCKET = "project-media";
-const PHOTO_URL_TTL = 60 * 60; // 1 hour signed links
+const PHOTO_URL_TTL = 60 * 5; // 5-minute signed links
 
 async function assertAdmin(context: Ctx) {
   const { data } = await context.supabase.rpc("has_role", {

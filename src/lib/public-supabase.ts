@@ -26,7 +26,7 @@ export function createPublicSupabase() {
 }
 
 /** How long a portfolio photo link stays valid (the bucket is private). */
-export const PORTFOLIO_URL_TTL_SECONDS = 60 * 60 * 24;
+export const PORTFOLIO_URL_TTL_SECONDS = 60 * 5;
 
 /**
  * Signed links for photos in the private `portfolio` bucket, keyed by path.

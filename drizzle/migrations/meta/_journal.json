@@ -92,6 +92,13 @@
       "when": 1796071702484,
       "tag": "0012_restrict_portfolio_storage_select_to_admins",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796072239843,
+      "tag": "0013_harden_has_role_and_rate_cards_rls",
+      "breakpoints": true
     }
   ]
 }
