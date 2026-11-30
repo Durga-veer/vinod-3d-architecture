@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Contact } from "@/components/site/Contact";
 import { EstimateSection } from "@/components/site/Estimator";
 import { Footer, MobileDock } from "@/components/site/Footer";
+import { SiteAssistant } from "@/components/site/SiteAssistant";
 import { Header } from "@/components/site/Header";
 import { Hero } from "@/components/site/Hero";
 import { Interlude } from "@/components/site/Interlude";
@@ -122,6 +123,7 @@ function HomePage() {
       </main>
       <Footer />
       <MobileDock />
+      <SiteAssistant />
     </div>
   );
 }

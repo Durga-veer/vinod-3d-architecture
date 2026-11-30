@@ -19,6 +19,7 @@ import {
   type QuoteLine,
   type QuoteStatus,
 } from "@/lib/quote-math";
+import { aiQuoteWording } from "@/lib/ai.functions";
 import { createProjectFromQuote } from "@/lib/projects.functions";
 import { waLink } from "@/lib/whatsapp";
 
@@ -105,6 +106,10 @@ function QuoteEditorPage() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const improve = useServerFn(aiQuoteWording);
+  // AI suggestions, tied to the exact wording they were made for (so reordering hides stale ones)
+  const [wording, setWording] = useState<{ from: string[]; to: string[] } | null>(null);
+  const [wordingBusy, setWordingBusy] = useState(false);
 
   // (re)load the form whenever a fresh copy arrives, unless the admin has unsaved edits
   useEffect(() => {
@@ -353,6 +358,77 @@ function QuoteEditorPage() {
                 + Add line
               </button>
             </div>
+            {draft.items.some((it) => it.description.trim()) && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  disabled={wordingBusy}
+                  onClick={async () => {
+                    setWordingBusy(true);
+                    setMessage(null);
+                    try {
+                      const r = await improve({
+                        data: {
+                          projectType: draft.projectType,
+                          lines: draft.items.map((it) => ({
+                            description: it.description,
+                            unit: it.unit,
+                            quantity: num(it.quantity),
+                          })),
+                        },
+                      });
+                      setWording({
+                        from: draft.items.map((it) => it.description),
+                        to: r.descriptions,
+                      });
+                    } catch (err) {
+                      setMessage({
+                        kind: "error",
+                        text:
+                          err instanceof Error && err.message.length < 160
+                            ? err.message
+                            : "Couldn't get suggestions.",
+                      });
+                    } finally {
+                      setWordingBusy(false);
+                    }
+                  }}
+                  className="rounded-md border border-primary/50 px-3 py-1.5 text-primary hover:bg-primary/10 disabled:opacity-60"
+                >
+                  {wordingBusy ? "Improving…" : "✨ Improve wording"}
+                </button>
+                {wording && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        edit({
+                          items: draft.items.map((it, k) =>
+                            wording.from[k] === it.description && wording.to[k]
+                              ? { ...it, description: wording.to[k]! }
+                              : it,
+                          ),
+                        });
+                        setWording(null);
+                      }}
+                      className="rounded-md bg-gradient-bronze px-3 py-1.5 font-semibold text-primary-foreground"
+                    >
+                      Use all suggestions
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWording(null)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      Dismiss
+                    </button>
+                  </>
+                )}
+                <span className="text-[11px] text-muted-foreground">
+                  AI rewrites wording only; check every line before sending.
+                </span>
+              </div>
+            )}
             {draft.items.length === 0 && (
               <p className="mt-3 text-sm text-muted-foreground">No lines yet. Add the first one.</p>
             )}
@@ -370,6 +446,24 @@ function QuoteEditorPage() {
                       onChange={(e) => editItem(i, { description: e.target.value })}
                     />
                   </div>
+                  {wording &&
+                    wording.from[i] === it.description &&
+                    wording.to[i] &&
+                    wording.to[i] !== it.description && (
+                      <div className="ml-7 mt-2 flex flex-wrap items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2 text-xs">
+                        <p className="flex-1">
+                          <span className="text-primary">Suggested: </span>
+                          {wording.to[i]}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => editItem(i, { description: wording.to[i]! })}
+                          className="rounded border border-primary/50 px-2 py-1 text-primary hover:bg-primary/10"
+                        >
+                          Use
+                        </button>
+                      </div>
+                    )}
                   <div className="mt-2 grid grid-cols-2 gap-2 pl-7 sm:grid-cols-[1fr_1fr_1.3fr_auto]">
                     <input
                       aria-label={`Line ${i + 1} quantity`}

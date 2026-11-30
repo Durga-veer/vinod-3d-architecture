@@ -1,6 +1,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { aiDiaryPolish } from "@/lib/ai.functions";
 import { ACCEPTED_PHOTO_TYPES, shrinkPhoto } from "@/lib/image-resize";
 import { STAGES, type Stage } from "@/lib/payments";
 import {
@@ -39,6 +40,9 @@ export function DiaryCard({
   const [files, setFiles] = useState<File[]>([]);
   const [progress, setProgress] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const polish = useServerFn(aiDiaryPolish);
+  const [polishing, setPolishing] = useState(false);
+  const [original, setOriginal] = useState<string | null>(null);
   const busy = progress !== null;
 
   async function handlePost(e: React.FormEvent) {
@@ -76,6 +80,7 @@ export function DiaryCard({
       }
 
       setBody("");
+      setOriginal(null);
       setFiles([]);
       await onSaved();
       setMsg(
@@ -146,6 +151,39 @@ export function DiaryCard({
             />
             Show to client
           </label>
+          <button
+            type="button"
+            disabled={busy || polishing || body.trim().length < 3}
+            onClick={async () => {
+              setPolishing(true);
+              setMsg(null);
+              try {
+                const r = await polish({ data: { note: body, stage: stage || null } });
+                setOriginal(body);
+                setBody(r.text);
+              } catch (err) {
+                setMsg({ kind: "error", text: errText(err) });
+              } finally {
+                setPolishing(false);
+              }
+            }}
+            className="rounded-md border border-primary/50 px-3 py-1.5 text-primary hover:bg-primary/10 disabled:opacity-50"
+            title="Rewrite the note as a clear update for the client (you can edit or undo it)"
+          >
+            {polishing ? "Polishing…" : "✨ Polish for client"}
+          </button>
+          {original !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                setBody(original);
+                setOriginal(null);
+              }}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              Undo
+            </button>
+          )}
           <button
             type="submit"
             disabled={busy}

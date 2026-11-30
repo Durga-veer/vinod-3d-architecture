@@ -14,7 +14,7 @@ const leadInputSchema = z.object({
   projectType: z.string().trim().min(1).max(80),
   details: z.string().trim().max(1000).optional().default(""),
   /** Where the enquiry came from; stored as a prefix on `details` until a `source` column exists. */
-  source: z.enum(["contact", "estimator"]).optional().default("contact"),
+  source: z.enum(["contact", "estimator", "assistant"]).optional().default("contact"),
   /** Honeypot: a hidden field real visitors never fill in. */
   website: z.string().max(200).optional().default(""),
 });
@@ -45,7 +45,11 @@ export const submitEnquiryLead = createServerFn({ method: "POST" })
     // Bots fill every field; pretend success so they don't retry.
     if (data.website) return { ok: true };
     const details =
-      data.source === "estimator" ? `[Estimator] ${data.details}`.trim() : data.details;
+      data.source === "estimator"
+        ? `[Estimator] ${data.details}`.trim()
+        : data.source === "assistant"
+          ? `[Assistant] ${data.details}`.trim()
+          : data.details;
     const supabase = await leadsWriter();
     const { error } = await supabase.from("enquiry_leads").insert({
       name: data.name,

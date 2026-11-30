@@ -348,3 +348,11 @@ body { font-family: var(--font-sans); }
   }
   .quote-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---------- website assistant: clear of the mobile call/WhatsApp dock ---------- */
+.assistant-fab { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.75rem); }
+.assistant-panel { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 8.5rem); animation: panel-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@media (min-width: 768px) {
+  .assistant-fab { bottom: 1.5rem; }
+  .assistant-panel { bottom: 6rem; }
+}

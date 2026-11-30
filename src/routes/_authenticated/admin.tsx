@@ -11,7 +11,9 @@ import {
   PROJECT_STAGES,
   updateClientProjectStage,
 } from "@/lib/portal.functions";
+import { LeadAssist } from "@/components/admin/LeadAssist";
 import { QuotesPanel } from "@/components/admin/QuotesPanel";
+import { TodayPanel } from "@/components/admin/TodayPanel";
 import { WebsitePanel } from "@/components/admin/WebsitePanel";
 import { createQuote } from "@/lib/quotes.functions";
 import { waLink } from "@/lib/whatsapp";
@@ -36,7 +38,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
 function AdminDashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"leads" | "quotes" | "projects" | "website">("leads");
+  const [tab, setTab] = useState<"today" | "leads" | "quotes" | "projects" | "website">("today");
   const newQuote = useServerFn(createQuote);
   const [quotingLead, setQuotingLead] = useState<string | null>(null);
 
@@ -157,7 +159,18 @@ function AdminDashboardPage() {
                 <p className="text-xs uppercase tracking-[0.2em] text-primary">Admin</p>
                 <h1 className="mt-1 font-display text-4xl">Leads & Client Projects</h1>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab("today")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "today"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Today
+                </button>
                 <button
                   type="button"
                   onClick={() => setTab("leads")}
@@ -275,10 +288,13 @@ function AdminDashboardPage() {
                         {quotingLead === lead.id ? "Creating…" : "Create quote"}
                       </button>
                     </div>
+                    <LeadAssist leadId={lead.id} phone={lead.phone} />
                   </article>
                 ))}
               </div>
             )}
+
+            {tab === "today" && <TodayPanel onOpenLeads={() => setTab("leads")} />}
 
             {tab === "quotes" && <QuotesPanel />}
 
