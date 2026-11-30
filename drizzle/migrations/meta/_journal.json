@@ -57,6 +57,20 @@
       "when": 1796067299158,
       "tag": "0007_phase4_project_management",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796069062198,
+      "tag": "0008_add_ai_requests_usage_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796069155695,
+      "tag": "0009_lock_down_ai_requests_client_writes",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,47 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_requests: {
+        Row: {
+          client_key: string | null
+          created_at: string
+          feature: string
+          id: string
+          input_chars: number
+          ok: boolean
+          output_chars: number
+          user_id: string | null
+        }
+        Insert: {
+          client_key?: string | null
+          created_at?: string
+          feature: string
+          id?: string
+          input_chars?: number
+          ok?: boolean
+          output_chars?: number
+          user_id?: string | null
+        }
+        Update: {
+          client_key?: string | null
+          created_at?: string
+          feature?: string
+          id?: string
+          input_chars?: number
+          ok?: boolean
+          output_chars?: number
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_requests_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       client_projects: {
         Row: {
           client_user_id: string | null
