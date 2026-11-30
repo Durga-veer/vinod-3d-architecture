@@ -1,0 +1,169 @@
+import { useState } from "react";
+import { AREA_MAX, AREA_MIN, MAX_BUDGET, MIN_BUDGET, RATES, type RateKey } from "@/config/site";
+import { estimate, formatRange } from "@/lib/estimate";
+import { magnetProps, useTween, vars } from "@/lib/motion";
+import { waLink } from "@/lib/whatsapp";
+import { WhatsAppIcon } from "./icons";
+import { SceneSection, SectionHeading } from "./section";
+
+export function EstimateSection({ reduced }: { reduced: boolean }) {
+  return (
+    <SceneSection id="estimate">
+      <SectionHeading kicker="05 · Plan your budget" title="What will your project cost?" />
+      <div data-reveal className="reveal mt-10">
+        <Estimator reduced={reduced} />
+      </div>
+    </SceneSection>
+  );
+}
+
+const TYPES = Object.keys(RATES) as RateKey[];
+
+export function Estimator({ reduced }: { reduced: boolean }) {
+  const [type, setType] = useState<RateKey>("Villa");
+  const [area, setArea] = useState(3000);
+  const r = RATES[type];
+  const est = estimate(type, area);
+  const tLo = useTween(est.lo, reduced),
+    tHi = useTween(est.hi, reduced);
+  const range = formatRange(est.lo, est.hi);
+  const fill = ((area - AREA_MIN) / (AREA_MAX - AREA_MIN)) * 100;
+  const span = MAX_BUDGET - MIN_BUDGET;
+  const left = ((tLo - MIN_BUDGET) / span) * 100;
+  const width = Math.max(2, ((tHi - tLo) / span) * 100);
+  const msg = `Hi Vinod Constructions, I used the cost estimator on your website.\nProject: ${type}\nBuilt-up area: ${area.toLocaleString("en-IN")} sq ft\nEstimate: ${range}\nTimeline: about ${est.months}–${est.months + 2} months\nPlease share a detailed quote.`;
+
+  return (
+    <div className="glass estimator relative overflow-hidden rounded-2xl p-6 shadow-rim md:p-10">
+      <span className="arch-grid" aria-hidden />
+      <div className="relative grid gap-8 md:grid-cols-[1.1fr_1fr]">
+        <div>
+          <h3 className="font-display text-3xl md:text-4xl">Hyderabad cost estimator</h3>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Pick a project type and built-up area for an indicative budget and timeline.
+          </p>
+          <div
+            role="radiogroup"
+            aria-label="Project type"
+            className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4"
+          >
+            {TYPES.map((k, i) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={type === k}
+                // roving tabindex: one tab stop, arrow keys move between options
+                tabIndex={type === k ? 0 : -1}
+                onClick={() => setType(k)}
+                onKeyDown={(e) => {
+                  const step =
+                    e.key === "ArrowRight" || e.key === "ArrowDown"
+                      ? 1
+                      : e.key === "ArrowLeft" || e.key === "ArrowUp"
+                        ? -1
+                        : 0;
+                  if (!step) return;
+                  e.preventDefault();
+                  const next = TYPES[(i + step + TYPES.length) % TYPES.length]!;
+                  setType(next);
+                  const group = e.currentTarget.parentElement;
+                  (group?.children[TYPES.indexOf(next)] as HTMLElement | undefined)?.focus();
+                }}
+                className={`rounded-lg border px-3 py-2.5 text-sm transition ${type === k ? "border-primary bg-primary/15 text-foreground shadow-rim" : "border-border bg-background/40 text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+          <div className="mt-8">
+            <div className="flex items-baseline justify-between">
+              <label htmlFor="area" className="text-sm text-muted-foreground">
+                Built-up area
+              </label>
+              <span className="font-display text-2xl">
+                {area.toLocaleString("en-IN")}{" "}
+                <span className="text-sm text-muted-foreground">sq ft</span>
+              </span>
+            </div>
+            <input
+              id="area"
+              type="range"
+              min={AREA_MIN}
+              max={AREA_MAX}
+              step={100}
+              value={area}
+              onChange={(e) => setArea(Number(e.target.value))}
+              aria-valuetext={`${area.toLocaleString("en-IN")} square feet`}
+              className="range mt-3 w-full"
+              style={vars({ "--fill": `${fill}%` })}
+            />
+            <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+              <span>{AREA_MIN.toLocaleString("en-IN")}</span>
+              <span>{AREA_MAX.toLocaleString("en-IN")}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-xl border border-primary/25 bg-background/50 p-6">
+          <div>
+            <p className="text-xs uppercase tracking-[0.3em] text-primary">Estimated budget</p>
+            {/* the visible figure counts up; screen readers get only the settled range */}
+            <p className="mt-2 font-display text-4xl text-gradient-bronze md:text-5xl" aria-hidden>
+              {formatRange(tLo, tHi)}
+            </p>
+            <p className="sr-only" aria-live="polite">
+              {`Estimated budget ${range}, about ${est.months} to ${est.months + 2} months`}
+            </p>
+            <div className="relative mt-5 h-2 rounded-full bg-primary/15" aria-hidden>
+              <div
+                className="absolute inset-y-0 rounded-full bg-gradient-bronze shadow-rim"
+                style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }}
+              />
+            </div>
+            <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+              <span>₹25 L</span>
+              <span>₹1 Cr</span>
+            </div>
+            <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">Timeline</dt>
+                <dd className="font-display text-xl">
+                  {est.months}–{est.months + 2} months
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Rate range</dt>
+                <dd className="font-display text-xl">
+                  ₹{r.lo.toLocaleString("en-IN")}–{r.hi.toLocaleString("en-IN")}
+                  <span className="text-xs text-muted-foreground"> /sq ft</span>
+                </dd>
+              </div>
+            </dl>
+            {est.overCap && (
+              <p className="mt-4 text-xs text-primary">
+                Higher specifications can go beyond ₹1 Cr. We'll quote those personally.
+              </p>
+            )}
+            {est.underMin && (
+              <p className="mt-4 text-xs text-primary">Our projects start from ₹25 Lakhs.</p>
+            )}
+          </div>
+          <a
+            href={waLink(msg)}
+            target="_blank"
+            rel="noreferrer"
+            {...magnetProps(reduced)}
+            className="btn-shine mt-6 inline-flex items-center justify-center gap-2 rounded-md bg-gradient-bronze px-5 py-3 text-center font-semibold text-primary-foreground transition-transform duration-300 ease-out"
+          >
+            <WhatsAppIcon /> Enquire on WhatsApp with this estimate
+          </a>
+        </div>
+      </div>
+      <p className="relative mt-6 text-xs text-muted-foreground">
+        Indicative only, based on typical Hyderabad construction rates. Final pricing depends on
+        site, specifications and approvals.
+      </p>
+    </div>
+  );
+}
