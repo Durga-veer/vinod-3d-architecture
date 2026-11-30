@@ -192,6 +192,125 @@ export type Database = {
           },
         ]
       }
+      quote_items: {
+        Row: {
+          description: string
+          id: string
+          quantity: number
+          quote_id: string
+          rate: number
+          sort_order: number
+          unit: string
+        }
+        Insert: {
+          description: string
+          id?: string
+          quantity: number
+          quote_id: string
+          rate: number
+          sort_order?: number
+          unit: string
+        }
+        Update: {
+          description?: string
+          id?: string
+          quantity?: number
+          quote_id?: string
+          rate?: number
+          sort_order?: number
+          unit?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quote_items_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      quotes: {
+        Row: {
+          accepted_at: string | null
+          built_up_area: number | null
+          client_email: string | null
+          client_name: string
+          client_phone: string
+          created_at: string
+          created_by: string | null
+          discount: number
+          gst_percent: number
+          id: string
+          lead_id: string | null
+          project_type: string
+          quote_number: string
+          sent_at: string | null
+          site_location: string | null
+          status: string
+          terms: string | null
+          updated_at: string
+          valid_until: string | null
+        }
+        Insert: {
+          accepted_at?: string | null
+          built_up_area?: number | null
+          client_email?: string | null
+          client_name: string
+          client_phone: string
+          created_at?: string
+          created_by?: string | null
+          discount?: number
+          gst_percent?: number
+          id?: string
+          lead_id?: string | null
+          project_type: string
+          quote_number: string
+          sent_at?: string | null
+          site_location?: string | null
+          status?: string
+          terms?: string | null
+          updated_at?: string
+          valid_until?: string | null
+        }
+        Update: {
+          accepted_at?: string | null
+          built_up_area?: number | null
+          client_email?: string | null
+          client_name?: string
+          client_phone?: string
+          created_at?: string
+          created_by?: string | null
+          discount?: number
+          gst_percent?: number
+          id?: string
+          lead_id?: string | null
+          project_type?: string
+          quote_number?: string
+          sent_at?: string | null
+          site_location?: string | null
+          status?: string
+          terms?: string | null
+          updated_at?: string
+          valid_until?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quotes_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quotes_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "enquiry_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rate_cards: {
         Row: {
           base_months: number

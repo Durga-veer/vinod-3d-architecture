@@ -43,6 +43,13 @@
       "when": 1796063425447,
       "tag": "0005_tighten_site_settings_and_portfolio_storage_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796065658106,
+      "tag": "0006_create_quotes_and_quote_items",
+      "breakpoints": true
     }
   ]
 }
