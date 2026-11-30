@@ -262,6 +262,10 @@ function QuoteEditorPage() {
           </a>
         </div>
       </div>
+      <p className="no-print mt-2 text-xs text-muted-foreground">
+        WhatsApp links only prefill the message text—use <strong>Print / Save PDF</strong> first,
+        then attach the saved PDF in WhatsApp.
+      </p>
 
       {message && (
         <p
@@ -521,7 +525,9 @@ function QuoteEditorPage() {
             siteLocation={draft.siteLocation}
             projectType={draft.projectType}
             builtUpArea={draft.builtUpArea ? Math.round(num(draft.builtUpArea)) : null}
-            items={lines(draft).filter((l) => l.description.trim())}
+            items={lines(draft)
+              .filter((l) => l.description.trim() || lineAmount(l) > 0)
+              .map((l) => ({ ...l, description: l.description.trim() || "Line item" }))}
             gstPercent={num(draft.gstPercent)}
             discount={num(draft.discount)}
             terms={draft.terms}
