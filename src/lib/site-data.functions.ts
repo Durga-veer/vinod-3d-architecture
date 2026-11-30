@@ -4,7 +4,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { z } from "zod";
 import type { ProjectCategory } from "@/config/site";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { createPublicSupabase, portfolioImageUrl } from "@/lib/public-supabase";
+import { createPublicSupabase, signPortfolioUrls } from "@/lib/public-supabase";
 import { DEFAULT_SITE_DATA, isRateKey, type SiteData } from "@/lib/site-data";
 
 const CATEGORIES = ["Residential", "Commercial", "Industrial", "Government"] as const;
@@ -51,10 +51,14 @@ export const getPublicSiteData = createServerFn({ method: "GET" }).handler(
     }
     // An empty portfolio keeps the built-in showcase until the owner adds real projects.
     if (portfolio.data && portfolio.data.length > 0) {
+      const urls = await signPortfolioUrls(
+        db,
+        portfolio.data.map((p) => p.image_path ?? ""),
+      );
       out.projects = portfolio.data.map((p) => ({
         title: p.title,
         cat: p.category as ProjectCategory,
-        img: p.image_path ? portfolioImageUrl(p.image_path) : "",
+        img: p.image_path ? (urls[p.image_path] ?? "") : "",
         loc: p.location,
         scale: p.scale,
         value: p.value_label,
@@ -92,12 +96,16 @@ export const getAdminSiteData = createServerFn({ method: "GET" })
     ]);
     for (const e of [settings.error, rates.error, portfolio.error])
       if (e) throw new Error(e.message);
+    const urls = await signPortfolioUrls(
+      context.supabase,
+      (portfolio.data ?? []).map((p) => p.image_path ?? ""),
+    );
     return {
       settings: settings.data,
       rates: rates.data ?? [],
       portfolio: (portfolio.data ?? []).map((p) => ({
         ...p,
-        image_url: p.image_path ? portfolioImageUrl(p.image_path) : null,
+        image_url: p.image_path ? (urls[p.image_path] ?? null) : null,
       })),
     };
   });

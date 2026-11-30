@@ -25,11 +25,27 @@ export function createPublicSupabase() {
   });
 }
 
-/** Public URL of an object in the public `portfolio` bucket. */
-export function portfolioImageUrl(path: string) {
-  const base = process.env["SUPABASE_URL"] ?? "";
-  return `${base}/storage/v1/object/public/portfolio/${path
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}`;
+/** How long a portfolio photo link stays valid (the bucket is private). */
+export const PORTFOLIO_URL_TTL_SECONDS = 60 * 60 * 24;
+
+/**
+ * Signed links for photos in the private `portfolio` bucket, keyed by path.
+ * Storage rules decide which paths the given client may sign; unsigned paths are omitted.
+ */
+export async function signPortfolioUrls(
+  db: Pick<ReturnType<typeof createPublicSupabase>, "storage">,
+  paths: string[],
+): Promise<Record<string, string>> {
+  const unique = [...new Set(paths.filter(Boolean))];
+  if (unique.length === 0) return {};
+  const { data, error } = await db.storage
+    .from("portfolio")
+    .createSignedUrls(unique, PORTFOLIO_URL_TTL_SECONDS);
+  if (error) {
+    console.error("[portfolio] signing failed:", error.message);
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const d of data ?? []) if (d.path && d.signedUrl) out[d.path] = d.signedUrl;
+  return out;
 }

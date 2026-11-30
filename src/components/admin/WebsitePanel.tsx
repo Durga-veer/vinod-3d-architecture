@@ -434,8 +434,12 @@ function PortfolioForm({ draft, onDone }: { draft: Draft; onDone: () => void }) 
         .from("portfolio")
         .upload(path, file, { contentType: file.type, upsert: false });
       if (err) throw err;
-      const { data } = supabase.storage.from("portfolio").getPublicUrl(path);
-      setD((x) => ({ ...x, imagePath: path, imageUrl: data.publicUrl }));
+      // private bucket: preview through a short-lived signed link
+      const { data, error: signErr } = await supabase.storage
+        .from("portfolio")
+        .createSignedUrl(path, 60 * 60);
+      if (signErr) throw signErr;
+      setD((x) => ({ ...x, imagePath: path, imageUrl: data.signedUrl }));
     } catch (err) {
       setError(`Upload failed: ${errText(err)}`);
     } finally {

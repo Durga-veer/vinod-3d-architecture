@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Portfolio photos live in a private `portfolio` bucket (workspace blocks public buckets); show them via signed URLs (`signPortfolioUrls`), never public URLs.
