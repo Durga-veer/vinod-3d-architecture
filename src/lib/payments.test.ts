@@ -6,6 +6,7 @@ import {
   paymentState,
   paymentSummary,
   stageProgress,
+  storyProgressFor,
 } from "./payments";
 
 describe("buildSchedule", () => {
@@ -92,6 +93,28 @@ describe("stageProgress", () => {
     expect(stageProgress("Structure")).toBe(57);
     expect(stageProgress("Handover")).toBe(100);
     expect(stageProgress("Unknown")).toBe(0);
+  });
+});
+
+describe("storyProgressFor", () => {
+  it("places each stage inside its slice of the 3D story", () => {
+    expect(storyProgressFor("Site marking")).toBeCloseTo(0.064);
+    expect(storyProgressFor("Brickwork")).toBeCloseTo(0.36);
+    expect(storyProgressFor("Handover")).toBe(1);
+    expect(storyProgressFor("Unknown")).toBe(0);
+  });
+
+  it("never goes backwards as the build advances", () => {
+    const seq = [
+      "Site marking",
+      "Foundation",
+      "Brickwork",
+      "Structure",
+      "Finishing",
+      "Landscaping",
+      "Handover",
+    ].map(storyProgressFor);
+    expect([...seq].sort((a, b) => a - b)).toEqual(seq);
   });
 });
 

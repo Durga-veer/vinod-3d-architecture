@@ -94,6 +94,22 @@ export function paymentSummary(rows: PaymentRow[], today: Date = new Date()): Pa
   };
 }
 
+/**
+ * Where each stage begins in the homepage 3D story (keep in sync with STAGES in
+ * components/Scene3D.tsx). Used to show a client's villa at its real build stage.
+ */
+const STORY_STAGE_START = [0, 0.08, 0.2, 0.4, 0.64, 0.8, 0.91] as const;
+
+/** 3D story progress for a project in `stage`: most of that stage's work shown built. */
+export function storyProgressFor(stage: string) {
+  const i = STAGES.indexOf(stage as Stage);
+  if (i < 0) return 0;
+  if (i === STAGES.length - 1) return 1; // handover: finished villa, lights on
+  const a = STORY_STAGE_START[i]!,
+    b = STORY_STAGE_START[i + 1]!;
+  return a + (b - a) * 0.8;
+}
+
 /** How far along the build is, by stage, for the portal progress bar and the 3D view. */
 export function stageProgress(stage: string) {
   const i = STAGES.indexOf(stage as Stage);

@@ -119,11 +119,25 @@ const KEYS: { p: number; pos: [number, number, number]; look: [number, number, n
   { p: 1, pos: [24, 5, 28], look: [1, 3, 1] },
 ];
 
-export default function Scene3D({ reduced }: { reduced: boolean }) {
+/**
+ * Without `progress`: full-screen homepage backdrop driven by page scroll.
+ * With `progress` (0–1): embedded in its parent box (which must be positioned and sized),
+ * showing the build at that point. Used by the client portal for "your villa today".
+ */
+export default function Scene3D({ reduced, progress }: { reduced: boolean; progress?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const hudNum = useRef<HTMLSpanElement>(null);
   const hudName = useRef<HTMLSpanElement>(null);
   const hudBar = useRef<HTMLDivElement>(null);
+  const embed = progress !== undefined;
+  const progressRef = useRef(progress ?? 0);
+  const renderRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    progressRef.current = progress ?? 0;
+    // reduced motion has no animation loop, so draw the new stage directly
+    if (reduced) renderRef.current?.();
+  }, [progress, reduced]);
 
   useEffect(() => {
     let disposed = false;
@@ -159,6 +173,11 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           return;
         }
         const mobile = window.innerWidth < 768;
+        const size = () =>
+          embed
+            ? { w: Math.max(1, el.clientWidth), h: Math.max(1, el.clientHeight) }
+            : { w: window.innerWidth, h: window.innerHeight };
+        const s0 = size();
         // budget phones (≤4 cores or ≤3 GB RAM): no shadow pass, 1× pixel ratio
         const nav = navigator as Navigator & { deviceMemory?: number };
         const lowPower =
@@ -166,7 +185,7 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
         renderer.setPixelRatio(
           Math.min(window.devicePixelRatio, lowPower ? 1 : mobile ? 1.25 : 1.6),
         );
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setSize(s0.w, s0.h);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.6;
         renderer.shadowMap.enabled = !lowPower;
@@ -177,12 +196,7 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
 
         const scene = new THREE.Scene();
         scene.fog = new THREE.FogExp2(0x9a8f86, 0.0085);
-        const camera = new THREE.PerspectiveCamera(
-          mobile ? 50 : 38,
-          window.innerWidth / window.innerHeight,
-          0.5,
-          1500,
-        );
+        const camera = new THREE.PerspectiveCamera(mobile ? 50 : 38, s0.w / s0.h, 0.5, 1500);
 
         // ---------- procedural textures (world-scaled via box UVs) ----------
         const tex = (
@@ -1092,12 +1106,7 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
         if (!mobile) {
           composer = new EffectComposer(renderer);
           composer.addPass(new RenderPass(scene, camera));
-          bloom = new UnrealBloomPass(
-            new THREE.Vector2(window.innerWidth, window.innerHeight),
-            0.2,
-            0.55,
-            0.88,
-          );
+          bloom = new UnrealBloomPass(new THREE.Vector2(s0.w, s0.h), 0.2, 0.55, 0.88);
           composer.addPass(bloom);
           composer.addPass(new OutputPass());
         }
@@ -1122,15 +1131,21 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           next.push([document.documentElement.scrollHeight - vh / 2, 1]);
           pts = next.sort((a, b) => a[0] - b[0]);
         };
-        measure();
-        const layoutObserver = new ResizeObserver(() => {
+        // embedded: the parent sets progress; no page anchors to track
+        const layoutObserver = embed
+          ? null
+          : new ResizeObserver(() => {
+              measure();
+              readScroll();
+            });
+        if (!embed) {
           measure();
-          readScroll();
-        });
-        layoutObserver.observe(document.body);
+          layoutObserver?.observe(document.body);
+        }
         let lastActivity = performance.now();
         const readScroll = () => {
           lastActivity = performance.now();
+          if (embed) return void (target = clamp01(progressRef.current));
           const y = window.scrollY + window.innerHeight / 2;
           if (!pts.length || y <= pts[0]![0]) return void (target = 0);
           for (let i = 1; i < pts.length; i++)
@@ -1395,9 +1410,9 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           camPos.y += -my * 1.2 + Math.sin(t * 0.17) * 0.25;
           camera.position.copy(camPos);
           camera.lookAt(look);
-          const w = window.innerWidth,
-            h = window.innerHeight;
-          const shift = w >= 1024 ? 0.16 * (1 - smooth(seg(p, 0.02, 0.12))) : 0;
+          const { w, h } = size();
+          // homepage only: nudge the plot right on wide screens so the hero text has room
+          const shift = !embed && w >= 1024 ? 0.16 * (1 - smooth(seg(p, 0.02, 0.12))) : 0;
           if (shift > 0.001) camera.setViewOffset(w, h, -w * shift, 0, w, h);
           else if (camera.view?.enabled) camera.clearViewOffset();
 
@@ -1413,6 +1428,7 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
         };
 
         const render = () => {
+          if (embed) target = clamp01(progressRef.current);
           const t = reduced ? 0 : clock.getElapsedTime();
           p += (target - p) * (reduced ? 1 : 0.07);
           mx += (tmx - mx) * (reduced ? 0 : 0.04);
@@ -1450,24 +1466,31 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           tmy = e.clientY / window.innerHeight - 0.5;
         };
         const onResize = () => {
-          camera.aspect = window.innerWidth / window.innerHeight;
+          const { w, h } = size();
+          camera.aspect = w / h;
           camera.updateProjectionMatrix();
-          renderer.setSize(window.innerWidth, window.innerHeight);
-          composer?.setSize(window.innerWidth, window.innerHeight);
-          measure();
+          renderer.setSize(w, h);
+          composer?.setSize(w, h);
+          if (!embed) measure();
           readScroll();
           if (reduced) render();
         };
-        window.addEventListener("scroll", onScroll, { passive: true });
+        if (!embed) window.addEventListener("scroll", onScroll, { passive: true });
         window.addEventListener("pointermove", onMove, { passive: true });
         window.addEventListener("resize", onResize);
+        // an embedded canvas follows its box, which can change without a window resize
+        const boxObserver = embed ? new ResizeObserver(onResize) : null;
+        boxObserver?.observe(el);
+        renderRef.current = render;
         render();
         requestAnimationFrame(() => (renderer.domElement.style.opacity = "1"));
         if (!reduced) raf = requestAnimationFrame(loop);
 
         cleanup = () => {
           cancelAnimationFrame(raf);
-          layoutObserver.disconnect();
+          renderRef.current = null;
+          layoutObserver?.disconnect();
+          boxObserver?.disconnect();
           window.removeEventListener("scroll", onScroll);
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("resize", onResize);
@@ -1493,7 +1516,17 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
       disposed = true;
       cleanup();
     };
-  }, [reduced]);
+  }, [reduced, embed]);
+
+  if (embed)
+    return (
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+      >
+        <div ref={host} className="absolute inset-0" />
+      </div>
+    );
 
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 z-0">

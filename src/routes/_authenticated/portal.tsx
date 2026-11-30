@@ -2,8 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
+import { ProjectView } from "@/components/portal/ProjectView";
 import { supabase } from "@/integrations/supabase/client";
-import { getMyPortalData, PROJECT_STAGES, updateMyProfile } from "@/lib/portal.functions";
+import { useReducedMotion } from "@/lib/motion";
+import { getMyPortalData, updateMyProfile } from "@/lib/portal.functions";
+import { waLink } from "@/lib/whatsapp";
 
 export const Route = createFileRoute("/_authenticated/portal")({
   head: () => ({
@@ -32,6 +35,10 @@ function ClientPortalPage() {
     queryKey: ["my-portal"],
     queryFn: () => fetchPortal(),
   });
+
+  const reduced = useReducedMotion();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = data?.projects.find((p) => p.id === selectedId) ?? data?.projects[0] ?? null;
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -68,7 +75,7 @@ function ClientPortalPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
           <Link to="/" className="font-display text-lg tracking-wide">
             Vinod <span className="text-primary">Constructions</span>
           </Link>
@@ -92,7 +99,7 @@ function ClientPortalPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-8 px-4 py-10">
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-10">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-primary">Client Portal</p>
           <h1 className="mt-1 font-display text-4xl">Your Construction Projects</h1>
@@ -101,7 +108,7 @@ function ClientPortalPage() {
         {isLoading && <p className="text-sm text-muted-foreground">Loading your projects…</p>}
         {error && (
           <p role="alert" className="text-sm text-destructive">
-            {error.message}
+            Couldn't load your projects. Please refresh the page.
           </p>
         )}
 
@@ -115,73 +122,45 @@ function ClientPortalPage() {
           </div>
         )}
 
-        {data?.projects.map((project) => {
-          const activeIdx = PROJECT_STAGES.indexOf(
-            project.stage as (typeof PROJECT_STAGES)[number],
-          );
-          return (
-            <section key={project.id} className="glass rounded-2xl p-6 shadow-rim">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-2xl">{project.title}</h2>
-                  {project.location && (
-                    <p className="text-sm text-muted-foreground">{project.location}</p>
-                  )}
-                </div>
-                <span className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                  {project.stage}
-                </span>
-              </div>
+        {data && data.projects.length > 1 && (
+          <div role="group" aria-label="Choose a project" className="flex flex-wrap gap-2">
+            {data.projects.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={selected?.id === p.id}
+                onClick={() => setSelectedId(p.id)}
+                className={`rounded-full border px-4 py-1.5 text-sm transition ${selected?.id === p.id ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:border-primary hover:text-foreground"}`}
+              >
+                {p.title}
+              </button>
+            ))}
+          </div>
+        )}
 
-              <ol className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                {PROJECT_STAGES.map((stage, i) => {
-                  const done = activeIdx >= i;
-                  return (
-                    <li
-                      key={stage}
-                      className={`rounded-lg border px-3 py-2 text-xs ${
-                        done
-                          ? "border-primary bg-primary/15 text-foreground"
-                          : "border-border text-muted-foreground"
-                      }`}
-                    >
-                      <span className="block font-semibold">
-                        {i + 1}. {stage}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
+        {/* one project at a time, so there is only ever one 3D canvas on the page */}
+        {selected && <ProjectView key={selected.id} project={selected} reduced={reduced} />}
 
-              {project.summary && (
-                <p className="mt-5 text-sm text-muted-foreground">{project.summary}</p>
-              )}
-
-              <div className="mt-6 border-t border-border pt-4">
-                <h3 className="text-sm font-semibold">Project Documents</h3>
-                {project.project_documents.length === 0 ? (
-                  <p className="mt-2 text-xs text-muted-foreground">No documents uploaded yet.</p>
-                ) : (
-                  <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-                    {project.project_documents.map((doc) => (
-                      <li key={doc.id}>
-                        <a
-                          href={doc.file_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm transition hover:border-primary"
-                        >
-                          <span>{doc.title}</span>
-                          <span className="text-xs text-primary">{doc.category} ↗</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
-          );
-        })}
+        {data && data.projects.length > 0 && (
+          <a
+            href={waLink(
+              `Hi Vinod Constructions, I have a question about my project${selected ? ` "${selected.title}"` : ""}.`,
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="glass flex items-center justify-between gap-4 rounded-2xl p-5 shadow-rim transition hover:border-primary/60"
+          >
+            <span>
+              <span className="block font-display text-xl">Questions about your build?</span>
+              <span className="text-sm text-muted-foreground">
+                Message the site team on WhatsApp.
+              </span>
+            </span>
+            <span className="rounded-md bg-gradient-bronze px-4 py-2 text-sm font-semibold text-primary-foreground">
+              WhatsApp us
+            </span>
+          </a>
+        )}
 
         <section className="glass rounded-2xl p-6 shadow-rim">
           <h2 className="font-display text-2xl">Your Profile</h2>
