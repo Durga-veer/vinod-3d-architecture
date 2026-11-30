@@ -8,9 +8,15 @@ const authSearchSchema = z.object({
   redirect: z.string().optional(),
 });
 
-function safeRedirect(path?: string): "/portal" | "/admin" {
-  if (path === "/admin") return "/admin";
-  return "/portal";
+const QUOTE_PATH =
+  /^\/admin\/quotes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** Only known in-app destinations are allowed (no open redirects via ?redirect=). */
+function safeRedirect(path?: string) {
+  const quote = path?.match(QUOTE_PATH);
+  if (quote) return { to: "/admin/quotes/$id", params: { id: quote[1]! } } as const;
+  if (path === "/admin") return { to: "/admin" } as const;
+  return { to: "/portal" } as const;
 }
 
 export const Route = createFileRoute("/auth")({
@@ -50,7 +56,7 @@ function AuthPage() {
     let active = true;
     supabase.auth.getUser().then(({ data }) => {
       if (active && data.user) {
-        navigate({ to: safeRedirect(nextPath), replace: true });
+        navigate({ ...safeRedirect(nextPath), replace: true });
       }
     });
     return () => {
@@ -81,7 +87,7 @@ function AuthPage() {
         });
         if (err) throw err;
         if (data.session) {
-          navigate({ to: safeRedirect(nextPath), replace: true });
+          navigate({ ...safeRedirect(nextPath), replace: true });
         } else {
           setNotice("Account created. Check your email to confirm before signing in.");
         }
@@ -91,7 +97,7 @@ function AuthPage() {
           password,
         });
         if (err) throw err;
-        navigate({ to: safeRedirect(nextPath), replace: true });
+        navigate({ ...safeRedirect(nextPath), replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");

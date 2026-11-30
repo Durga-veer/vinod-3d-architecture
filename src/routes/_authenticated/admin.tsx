@@ -11,7 +11,9 @@ import {
   PROJECT_STAGES,
   updateClientProjectStage,
 } from "@/lib/portal.functions";
+import { QuotesPanel } from "@/components/admin/QuotesPanel";
 import { WebsitePanel } from "@/components/admin/WebsitePanel";
+import { createQuote } from "@/lib/quotes.functions";
 import { waLink } from "@/lib/whatsapp";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -34,7 +36,22 @@ export const Route = createFileRoute("/_authenticated/admin")({
 function AdminDashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"leads" | "projects" | "website">("leads");
+  const [tab, setTab] = useState<"leads" | "quotes" | "projects" | "website">("leads");
+  const newQuote = useServerFn(createQuote);
+  const [quotingLead, setQuotingLead] = useState<string | null>(null);
+
+  // Pre-fills client, project type and (for estimator leads) the area-based line.
+  async function handleQuoteLead(leadId: string) {
+    setQuotingLead(leadId);
+    try {
+      const { id } = await newQuote({ data: { leadId } });
+      await queryClient.invalidateQueries({ queryKey: ["admin-quotes"] });
+      navigate({ to: "/admin/quotes/$id", params: { id } });
+    } catch {
+      setQuotingLead(null);
+      window.alert("Couldn't create a quote for this enquiry. Please try again.");
+    }
+  }
 
   const fetchLeads = useServerFn(listEnquiryLeads);
   const setLeadStatus = useServerFn(updateLeadStatus);
@@ -154,6 +171,17 @@ function AdminDashboardPage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab("quotes")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "quotes"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Quotes
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTab("projects")}
                   className={`rounded-md px-4 py-2 text-sm font-semibold ${
                     tab === "projects"
@@ -238,11 +266,21 @@ function AdminDashboardPage() {
                       >
                         WhatsApp
                       </a>
+                      <button
+                        type="button"
+                        disabled={quotingLead !== null}
+                        onClick={() => handleQuoteLead(lead.id)}
+                        className="rounded-md bg-gradient-bronze px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                      >
+                        {quotingLead === lead.id ? "Creating…" : "Create quote"}
+                      </button>
                     </div>
                   </article>
                 ))}
               </div>
             )}
+
+            {tab === "quotes" && <QuotesPanel />}
 
             {tab === "website" && <WebsitePanel />}
 

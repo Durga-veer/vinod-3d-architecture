@@ -332,3 +332,19 @@ body { font-family: var(--font-sans); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .reveal-ready .reveal:not([data-in]) { opacity: 1; transform: none; }
 }
+
+/* ---------- printable quotation (admin → quote → Print / Save PDF) ---------- */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body, .quote-page { background: #fff !important; }
+  .no-print { display: none !important; }
+  .quote-page main { padding: 0 !important; max-width: none !important; }
+  .quote-page main > div { display: block !important; }
+  .quote-doc {
+    max-width: none !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  .quote-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
