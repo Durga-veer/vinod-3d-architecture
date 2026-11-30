@@ -15,6 +15,13 @@
       "when": 1796060015783,
       "tag": "0001_restrict_handle_new_user_execute",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796062631938,
+      "tag": "0002_tighten_enquiry_leads_insert_policy",
+      "breakpoints": true
     }
   ]
 }
