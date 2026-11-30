@@ -51,8 +51,9 @@ export const getPublicSiteData = createServerFn({ method: "GET" }).handler(
     }
     // An empty portfolio keeps the built-in showcase until the owner adds real projects.
     if (portfolio.data && portfolio.data.length > 0) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const urls = await signPortfolioUrls(
-        db,
+        supabaseAdmin,
         portfolio.data.map((p) => p.image_path ?? ""),
       );
       out.projects = portfolio.data.map((p) => ({
