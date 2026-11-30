@@ -12,6 +12,7 @@ import {
 import { estimate, formatRange } from "@/lib/estimate";
 import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps, useTween, vars } from "@/lib/motion";
+import { track, trackOnce } from "@/lib/track";
 import { HoneypotField } from "./HoneypotField";
 import { WhatsAppIcon } from "./icons";
 import { SceneSection, SectionHeading } from "./section";
@@ -73,7 +74,10 @@ export function Estimator({ reduced }: { reduced: boolean }) {
                 aria-checked={type === k}
                 // roving tabindex: one tab stop, arrow keys move between options
                 tabIndex={type === k ? 0 : -1}
-                onClick={() => setType(k)}
+                onClick={() => {
+                  setType(k);
+                  trackOnce("estimator_used");
+                }}
                 onKeyDown={(e) => {
                   const step =
                     e.key === "ArrowRight" || e.key === "ArrowDown"
@@ -85,6 +89,7 @@ export function Estimator({ reduced }: { reduced: boolean }) {
                   e.preventDefault();
                   const next = TYPES[(i + step + TYPES.length) % TYPES.length]!;
                   setType(next);
+                  trackOnce("estimator_used");
                   const group = e.currentTarget.parentElement;
                   (group?.children[TYPES.indexOf(next)] as HTMLElement | undefined)?.focus();
                 }}
@@ -111,7 +116,10 @@ export function Estimator({ reduced }: { reduced: boolean }) {
               max={AREA_MAX}
               step={100}
               value={area}
-              onChange={(e) => setArea(Number(e.target.value))}
+              onChange={(e) => {
+                setArea(Number(e.target.value));
+                trackOnce("estimator_used");
+              }}
               aria-valuetext={`${area.toLocaleString("en-IN")} square feet`}
               className="range mt-3 w-full"
               style={vars({ "--fill": `${fill}%` })}
@@ -226,7 +234,10 @@ export function Estimator({ reduced }: { reduced: boolean }) {
                     website,
                   },
                 })
-                  .then(() => setSaved(true))
+                  .then(() => {
+                    setSaved(true);
+                    track("enquiry_submitted");
+                  })
                   .catch(() => setSaved(false));
               }}
               {...magnetProps(reduced)}

@@ -16,6 +16,7 @@ import { WhyUs } from "@/components/site/WhyUs";
 import { interludes, PHONE, services } from "@/config/site";
 import { useCursorFx, useReveal, useScrollEffects } from "@/hooks/use-scroll-effects";
 import { useReducedMotion } from "@/lib/motion";
+import { track } from "@/lib/track";
 
 const Scene3D = lazy(() => import("@/components/Scene3D"));
 
@@ -88,6 +89,18 @@ function HomePage() {
   const [mounted, setMounted] = useState(false);
   useReveal(reduced);
   useEffect(() => setMounted(true), []);
+  // anonymous analytics: one page view, plus WhatsApp / call taps anywhere on the page
+  useEffect(() => {
+    track("page_view");
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      const href = a?.getAttribute("href") ?? "";
+      if (href.startsWith("https://wa.me/")) track("whatsapp_click");
+      else if (href.startsWith("tel:")) track("call_click");
+    };
+    document.addEventListener("click", onClick, { capture: true });
+    return () => document.removeEventListener("click", onClick, { capture: true });
+  }, []);
 
   return (
     <div className="relative overflow-x-clip bg-background text-foreground">

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { PHONE_PATTERN, QUOTE_FORM_TYPES } from "@/config/site";
 import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps } from "@/lib/motion";
+import { track } from "@/lib/track";
 import { HoneypotField } from "./HoneypotField";
 import { SceneSection, SectionHeading } from "./section";
 import { useSiteData } from "./SiteDataContext";
@@ -61,6 +62,7 @@ export function Contact({ reduced }: { reduced: boolean }) {
                 await submitLead({ data: { name, phone, projectType, details, website } });
                 const msg = `Quote request\nName: ${name}\nPhone: ${phone}\nType: ${projectType}\nDetails: ${details}`;
                 setSubmittedMsg(msg);
+                track("enquiry_submitted");
                 form.reset();
               } catch {
                 // never show raw server/validation text to visitors

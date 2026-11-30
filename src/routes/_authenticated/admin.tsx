@@ -11,6 +11,7 @@ import {
   PROJECT_STAGES,
   updateClientProjectStage,
 } from "@/lib/portal.functions";
+import { InsightsPanel } from "@/components/admin/InsightsPanel";
 import { LeadAssist } from "@/components/admin/LeadAssist";
 import { QuotesPanel } from "@/components/admin/QuotesPanel";
 import { TodayPanel } from "@/components/admin/TodayPanel";
@@ -38,7 +39,9 @@ export const Route = createFileRoute("/_authenticated/admin")({
 function AdminDashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"today" | "leads" | "quotes" | "projects" | "website">("today");
+  const [tab, setTab] = useState<
+    "today" | "leads" | "quotes" | "projects" | "website" | "insights"
+  >("today");
   const newQuote = useServerFn(createQuote);
   const [quotingLead, setQuotingLead] = useState<string | null>(null);
 
@@ -206,6 +209,17 @@ function AdminDashboardPage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab("insights")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "insights"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Insights
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTab("website")}
                   className={`rounded-md px-4 py-2 text-sm font-semibold ${
                     tab === "website"
@@ -297,6 +311,8 @@ function AdminDashboardPage() {
             {tab === "today" && <TodayPanel onOpenLeads={() => setTab("leads")} />}
 
             {tab === "quotes" && <QuotesPanel />}
+
+            {tab === "insights" && <InsightsPanel />}
 
             {tab === "website" && <WebsitePanel />}
 

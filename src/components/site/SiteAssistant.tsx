@@ -4,6 +4,7 @@ import { PHONE_PATTERN } from "@/config/site";
 import { askSiteAssistant } from "@/lib/ai.functions";
 import type { ChatMessage } from "@/lib/ai-prompts";
 import { submitEnquiryLead } from "@/lib/leads.functions";
+import { track, trackOnce } from "@/lib/track";
 import { waLink } from "@/lib/whatsapp";
 import { HoneypotField } from "./HoneypotField";
 
@@ -50,6 +51,7 @@ export function SiteAssistant() {
     setInput("");
     setError(null);
     setBusy(true);
+    track("assistant_message");
     try {
       const { reply } = await ask({ data: { messages: next } });
       setMessages([...next, { role: "assistant", content: reply }]);
@@ -70,7 +72,12 @@ export function SiteAssistant() {
     <>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() =>
+          setOpen((o) => {
+            if (!o) trackOnce("assistant_opened");
+            return !o;
+          })
+        }
         aria-expanded={open}
         aria-controls="site-assistant"
         className="assistant-fab fixed right-4 z-40 flex items-center gap-2 rounded-full bg-gradient-bronze px-4 py-3 text-sm font-semibold text-primary-foreground shadow-rim md:bottom-6 md:right-6"
@@ -160,6 +167,7 @@ export function SiteAssistant() {
                       },
                     });
                     setLeadSent(true);
+                    track("enquiry_submitted");
                   } catch {
                     setError("Couldn't save your details. Please WhatsApp us instead.");
                   }
