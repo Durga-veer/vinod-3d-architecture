@@ -71,6 +71,20 @@
       "when": 1796069155695,
       "tag": "0009_lock_down_ai_requests_client_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796070506250,
+      "tag": "0010_add_site_events_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796070534455,
+      "tag": "0011_enable_pg_cron",
+      "breakpoints": true
     }
   ]
 }

@@ -576,6 +576,45 @@ export type Database = {
         }
         Relationships: []
       }
+      site_events: {
+        Row: {
+          created_at: string
+          device: string
+          id: string
+          name: string
+          path: string
+          referrer_host: string | null
+          session_id: string
+          utm_campaign: string | null
+          utm_medium: string | null
+          utm_source: string | null
+        }
+        Insert: {
+          created_at?: string
+          device: string
+          id?: string
+          name: string
+          path: string
+          referrer_host?: string | null
+          session_id: string
+          utm_campaign?: string | null
+          utm_medium?: string | null
+          utm_source?: string | null
+        }
+        Update: {
+          created_at?: string
+          device?: string
+          id?: string
+          name?: string
+          path?: string
+          referrer_host?: string | null
+          session_id?: string
+          utm_campaign?: string | null
+          utm_medium?: string | null
+          utm_source?: string | null
+        }
+        Relationships: []
+      }
       site_settings: {
         Row: {
           id: number
@@ -635,6 +674,23 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      site_event_breakdown: {
+        Args: { _days: number }
+        Returns: {
+          dimension: string
+          sessions: number
+          value: string
+        }[]
+      }
+      site_event_daily: {
+        Args: { _days: number }
+        Returns: {
+          day: string
+          events: number
+          name: string
+          sessions: number
+        }[]
       }
     }
     Enums: {
