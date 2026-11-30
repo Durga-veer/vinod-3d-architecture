@@ -12,10 +12,10 @@ import {
 import { estimate, formatRange } from "@/lib/estimate";
 import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps, useTween, vars } from "@/lib/motion";
-import { waLink } from "@/lib/whatsapp";
 import { HoneypotField } from "./HoneypotField";
 import { WhatsAppIcon } from "./icons";
 import { SceneSection, SectionHeading } from "./section";
+import { useSiteData } from "./SiteDataContext";
 
 export function EstimateSection({ reduced }: { reduced: boolean }) {
   return (
@@ -31,10 +31,11 @@ export function EstimateSection({ reduced }: { reduced: boolean }) {
 const TYPES = Object.keys(RATES) as RateKey[];
 
 export function Estimator({ reduced }: { reduced: boolean }) {
+  const site = useSiteData();
   const [type, setType] = useState<RateKey>("Villa");
   const [area, setArea] = useState(3000);
-  const r = RATES[type];
-  const est = estimate(type, area);
+  const r = site.rates[type];
+  const est = estimate(type, area, site.rates);
   const tLo = useTween(est.lo, reduced),
     tHi = useTween(est.hi, reduced);
   const range = formatRange(est.lo, est.hi);
@@ -205,7 +206,7 @@ export function Estimator({ reduced }: { reduced: boolean }) {
             {/* A real link (not window.open after an await) so popup blockers never stop WhatsApp;
                 the lead is saved in the background on the same click. */}
             <a
-              href={waLink(fullMsg)}
+              href={site.wa(fullMsg)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => {

@@ -9,6 +9,8 @@ import { Interlude } from "@/components/site/Interlude";
 import { Projects } from "@/components/site/Projects";
 import { Ribbon } from "@/components/site/Ribbon";
 import { Services } from "@/components/site/Services";
+import { SiteDataProvider } from "@/components/site/SiteDataContext";
+import { getPublicSiteData } from "@/lib/site-data.functions";
 import { WhyUs } from "@/components/site/WhyUs";
 import { interludes, PHONE, services } from "@/config/site";
 import { useCursorFx, useReveal, useScrollEffects } from "@/hooks/use-scroll-effects";
@@ -16,13 +18,13 @@ import { useReducedMotion } from "@/lib/motion";
 
 const Scene3D = lazy(() => import("@/components/Scene3D"));
 
-const localBusiness = {
+const localBusiness = (telephone: string) => ({
   "@context": "https://schema.org",
   "@type": "GeneralContractor",
   name: "Vinod Constructions",
   description:
     "Residential, commercial, industrial and government construction across Hyderabad and Telangana for 30+ years.",
-  telephone: PHONE,
+  telephone,
   priceRange: "₹25 Lakhs – ₹1 Crore",
   address: {
     "@type": "PostalAddress",
@@ -35,10 +37,12 @@ const localBusiness = {
     { "@type": "State", name: "Telangana" },
   ],
   knowsAbout: services.map(([t]) => t),
-};
+});
 
 export const Route = createFileRoute("/")({
-  head: () => ({
+  // owner-editable phone, rates, portfolio and badge switches (falls back to built-ins)
+  loader: () => getPublicSiteData(),
+  head: ({ loaderData }) => ({
     meta: [
       { title: "Vinod Constructions | Builders in Hyderabad, Telangana" },
       {
@@ -56,14 +60,27 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#12161a" },
     ],
-    // LocalBusiness structured data for Google's local results. The phone comes from
-    // site config, so replacing the placeholder there updates this too.
-    scripts: [{ type: "application/ld+json", children: JSON.stringify(localBusiness) }],
+    // LocalBusiness structured data for Google's local results, with the phone set in /admin.
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify(localBusiness(loaderData?.phone ?? PHONE)),
+      },
+    ],
   }),
   component: Index,
 });
 
 function Index() {
+  const siteData = Route.useLoaderData();
+  return (
+    <SiteDataProvider value={siteData}>
+      <HomePage />
+    </SiteDataProvider>
+  );
+}
+
+function HomePage() {
   const reduced = useReducedMotion();
   const { barRef, hero } = useScrollEffects(reduced);
   const glowRef = useCursorFx(reduced);

@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type RefObject } from "react";
-import { nav, PHONE } from "@/config/site";
+import { nav } from "@/config/site";
 import { supabase } from "@/integrations/supabase/client";
 import { magnetProps } from "@/lib/motion";
+import { useSiteData } from "./SiteDataContext";
 
 export function Header({
   barRef,
@@ -11,6 +12,7 @@ export function Header({
   barRef: RefObject<HTMLDivElement | null>;
   reduced: boolean;
 }) {
+  const site = useSiteData();
   const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export function Header({
             {signedIn ? "Portal" : "Sign in"}
           </Link>
           <a
-            href={`tel:${PHONE}`}
+            href={`tel:${site.phone}`}
             {...magnetProps(reduced)}
             className="btn-shine rounded-md bg-gradient-bronze px-4 py-2 text-sm font-semibold text-primary-foreground transition-transform duration-300 ease-out"
           >

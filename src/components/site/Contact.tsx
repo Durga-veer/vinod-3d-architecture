@@ -1,13 +1,14 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { PHONE, PHONE_LABEL, PHONE_PATTERN, QUOTE_FORM_TYPES } from "@/config/site";
+import { PHONE_PATTERN, QUOTE_FORM_TYPES } from "@/config/site";
 import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps } from "@/lib/motion";
-import { waLink } from "@/lib/whatsapp";
 import { HoneypotField } from "./HoneypotField";
 import { SceneSection, SectionHeading } from "./section";
+import { useSiteData } from "./SiteDataContext";
 
 export function Contact({ reduced }: { reduced: boolean }) {
+  const site = useSiteData();
   const submitLead = useServerFn(submitEnquiryLead);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function Contact({ reduced }: { reduced: boolean }) {
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <a
-                href={waLink()}
+                href={site.wa()}
                 target="_blank"
                 rel="noreferrer"
                 {...magnetProps(reduced)}
@@ -35,11 +36,11 @@ export function Contact({ reduced }: { reduced: boolean }) {
                 WhatsApp us
               </a>
               <a
-                href={`tel:${PHONE}`}
+                href={`tel:${site.phone}`}
                 {...magnetProps(reduced)}
                 className="rounded-md border border-border px-5 py-3 transition-transform duration-300 ease-out hover:border-primary"
               >
-                Call {PHONE_LABEL}
+                Call {site.phoneLabel}
               </a>
             </div>
           </div>
@@ -126,7 +127,7 @@ export function Contact({ reduced }: { reduced: boolean }) {
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}{" "}
-                <a href={waLink()} target="_blank" rel="noopener noreferrer" className="underline">
+                <a href={site.wa()} target="_blank" rel="noopener noreferrer" className="underline">
                   Open WhatsApp ↗
                 </a>
               </p>
@@ -140,7 +141,7 @@ export function Contact({ reduced }: { reduced: boolean }) {
                   Quote request saved. Our team will contact you soon.
                 </p>
                 <a
-                  href={waLink(submittedMsg)}
+                  href={site.wa(submittedMsg)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-1 inline-block text-xs text-primary underline"

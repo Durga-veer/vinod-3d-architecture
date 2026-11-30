@@ -11,6 +11,7 @@ import {
   PROJECT_STAGES,
   updateClientProjectStage,
 } from "@/lib/portal.functions";
+import { WebsitePanel } from "@/components/admin/WebsitePanel";
 import { waLink } from "@/lib/whatsapp";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
 function AdminDashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"leads" | "projects">("leads");
+  const [tab, setTab] = useState<"leads" | "projects" | "website">("leads");
 
   const fetchLeads = useServerFn(listEnquiryLeads);
   const setLeadStatus = useServerFn(updateLeadStatus);
@@ -162,6 +163,17 @@ function AdminDashboardPage() {
                 >
                   Client Projects ({projectsQuery.data?.projects.length ?? 0})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("website")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "website"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Website
+                </button>
               </div>
             </div>
 
@@ -218,6 +230,7 @@ function AdminDashboardPage() {
                       <a
                         href={waLink(
                           `Hi ${lead.name}, following up on your ${lead.project_type} enquiry with Vinod Constructions.`,
+                          lead.phone,
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -230,6 +243,8 @@ function AdminDashboardPage() {
                 ))}
               </div>
             )}
+
+            {tab === "website" && <WebsitePanel />}
 
             {tab === "projects" && (
               <div className="space-y-6">

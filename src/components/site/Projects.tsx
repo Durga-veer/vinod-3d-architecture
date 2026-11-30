@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PROJECT_FILTERS, projects, type Project, type ProjectFilter } from "@/config/site";
+import { PROJECT_FILTERS, type Project, type ProjectFilter } from "@/config/site";
 import { useReveal } from "@/hooks/use-scroll-effects";
 import { tiltProps, vars } from "@/lib/motion";
 import { SceneSection, SectionHeading } from "./section";
+import { useSiteData } from "./SiteDataContext";
 
 export function Projects({ reduced }: { reduced: boolean }) {
+  const site = useSiteData();
   const [filter, setFilter] = useState<ProjectFilter>("All");
   const [open, setOpen] = useState<Project | null>(null);
   // stable, so the modal's focus/keyboard effect doesn't re-run on every render
@@ -13,7 +15,7 @@ export function Projects({ reduced }: { reduced: boolean }) {
   // newly filtered-in cards need observing so they reveal
   useReveal(reduced, filter);
 
-  const shown = filter === "All" ? projects : projects.filter((x) => x.cat === filter);
+  const shown = filter === "All" ? site.projects : site.projects.filter((x) => x.cat === filter);
 
   return (
     <SceneSection id="projects">
@@ -75,15 +77,20 @@ function ProjectCard({
       className="tilt-card project-card group relative block aspect-[4/3] w-full rounded-xl text-left shadow-depth"
     >
       <div className="absolute inset-0 overflow-hidden rounded-xl">
-        <img
-          src={x.img}
-          alt={x.title}
-          width={1024}
-          height={768}
-          loading="lazy"
-          decoding="async"
-          className="absolute inset-0 h-full w-full scale-110 object-cover transition-transform duration-700 group-hover:scale-100"
-        />
+        {x.img ? (
+          <img
+            src={x.img}
+            alt={x.title}
+            width={1024}
+            height={768}
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 h-full w-full scale-110 object-cover transition-transform duration-700 group-hover:scale-100"
+          />
+        ) : (
+          // project saved without a photo yet: plain panel instead of a broken image
+          <div aria-hidden className="absolute inset-0 bg-card" />
+        )}
         <div className="absolute inset-0 bg-overlay-text" />
         <span className="arch-grid" aria-hidden />
         <span className="card-sheen" aria-hidden />
@@ -156,7 +163,11 @@ function ProjectModal({ project, onClose }: { project: Project; onClose: () => v
         className="modal-panel w-full max-w-2xl overflow-hidden rounded-2xl border border-border bg-card shadow-rim"
       >
         <div className="relative aspect-video">
-          <img src={project.img} alt={project.title} className="h-full w-full object-cover" />
+          {project.img ? (
+            <img src={project.img} alt={project.title} className="h-full w-full object-cover" />
+          ) : (
+            <div aria-hidden className="h-full w-full bg-card" />
+          )}
           <div className="absolute inset-0 bg-overlay-text" />
           <button
             ref={closeRef}

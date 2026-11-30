@@ -16,8 +16,13 @@ export type Estimate = {
 
 const clamp = (v: number) => Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, v));
 
-export function estimate(type: RateKey, area: number): Estimate {
-  const r = RATES[type];
+/** `rates` defaults to the built-in table; the homepage passes the owner's rates from the DB. */
+export function estimate(
+  type: RateKey,
+  area: number,
+  rates: Record<RateKey, { lo: number; hi: number; base: number; perK: number }> = RATES,
+): Estimate {
+  const r = rates[type];
   const rawLo = area * r.lo,
     rawHi = area * r.hi;
   return {

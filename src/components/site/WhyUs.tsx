@@ -2,8 +2,14 @@ import { badges, stats } from "@/config/site";
 import { tiltProps, vars } from "@/lib/motion";
 import { BadgeIcon } from "./icons";
 import { SceneSection, SectionHeading } from "./section";
+import { useSiteData } from "./SiteDataContext";
 
 export function WhyUs({ reduced }: { reduced: boolean }) {
+  const site = useSiteData();
+  // each claim shows only once the owner has confirmed it and switched it on in /admin
+  const shownBadges = badges.filter((b) =>
+    b.icon === "shield" ? site.showGhmcBadge : site.showWarrantyBadge,
+  );
   return (
     <SceneSection id="why">
       <SectionHeading kicker="04 · Why Vinod Constructions" />
@@ -24,7 +30,7 @@ export function WhyUs({ reduced }: { reduced: boolean }) {
         ))}
       </div>
       <div className="mt-5 grid gap-4 md:grid-cols-2">
-        {badges.map((b, i) => (
+        {shownBadges.map((b, i) => (
           <div key={b.t} data-reveal className="reveal" style={vars({ "--i": i })}>
             <div
               {...tiltProps(reduced, 10)}
