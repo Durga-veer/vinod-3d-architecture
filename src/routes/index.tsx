@@ -108,21 +108,52 @@ const services = [
   ["Civil Engineering", "Roads, drainage, infrastructure and government works."],
   ["Renovations", "Reconstruction, extensions and structural repairs."],
 ];
-const acts = [
-  ["portal", "Enter"],
+const nav = [
+  ["services", "Services"],
+  ["projects", "Projects"],
+  ["estimate", "Estimate"],
+  ["quote", "Contact"],
+] as const;
+const heroCtas = [
   ["services", "Services"],
   ["projects", "Projects"],
   ["quote", "Get a Quote"],
 ] as const;
 const ribbon = [
-  "Residential",
+  "Premium Villas",
+  "Residences",
   "Commercial",
   "Industrial",
   "Government",
   "Apartments",
-  "Civil works",
   "Renovation",
 ];
+
+// TODO(client): confirm both claims before launch. They're shown as promises to visitors.
+const badges = [
+  {
+    t: "GHMC / HMDA compliant",
+    d: "Plans and construction aligned with Hyderabad approval norms.",
+    icon: "shield",
+  },
+  {
+    t: "10-year structural warranty",
+    d: "Written cover on the RCC structure after handover.",
+    icon: "seal",
+  },
+] as const;
+
+// TODO(client): placeholder ₹/sq ft rates and timelines until the client shares real ones.
+const RATES = {
+  Villa: { lo: 2600, hi: 3400, base: 8, perK: 1.3 },
+  Commercial: { lo: 2200, hi: 3000, base: 9, perK: 1.1 },
+  Apartment: { lo: 2000, hi: 2700, base: 11, perK: 1.4 },
+  Renovation: { lo: 1000, hi: 1700, base: 3, perK: 0.7 },
+} as const;
+type RateKey = keyof typeof RATES;
+const MIN_BUDGET = 25e5,
+  MAX_BUDGET = 1e7;
+const inr = (v: number) => (v >= 1e7 ? "₹1 Cr" : `₹${Math.round(v / 1e5)} L`);
 
 function useReducedMotion() {
   const [r, setR] = useState(false);
@@ -161,6 +192,269 @@ function magnet(e: MouseEvent<HTMLElement>, off: boolean) {
   el.style.transform = `translate3d(${x * 0.25}px, ${y * 0.35}px, 0)`;
 }
 
+/** Full-screen pause over the 3D scene that pins the construction story to a stage. */
+function Interlude({
+  p,
+  n,
+  title,
+  text,
+  points,
+  align = "left",
+}: {
+  p: number;
+  n: string;
+  title: string;
+  text: string;
+  points: string[];
+  align?: "left" | "right";
+}) {
+  return (
+    <section
+      data-stage-p={p}
+      aria-label={`Stage ${n}: ${title}`}
+      className="relative z-10 flex min-h-[92svh] items-end pb-28 md:items-center md:pb-0"
+    >
+      <div
+        className={`mx-auto flex w-full max-w-6xl px-4 ${align === "right" ? "md:justify-end" : ""}`}
+      >
+        <div data-reveal className="reveal interlude max-w-md">
+          <p className="text-xs uppercase tracking-[0.35em] text-primary">Stage {n} / 07</p>
+          <h2 className="mt-3 font-display text-3xl leading-tight md:text-6xl">{title}</h2>
+          <p className="mt-3 text-sm text-foreground/85 md:text-base">{text}</p>
+          <ul className="mt-5 flex flex-wrap gap-2">
+            {points.map((pt) => (
+              <li
+                key={pt}
+                className="rounded-full border border-primary/40 bg-background/50 px-3 py-1 text-xs backdrop-blur"
+              >
+                {pt}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Eases a displayed number toward its target so estimates count rather than jump. */
+function useTween(value: number, off: boolean) {
+  const [v, setV] = useState(value);
+  const cur = useRef(value);
+  useEffect(() => {
+    if (off) {
+      cur.current = value;
+      setV(value);
+      return;
+    }
+    let raf = 0;
+    const from = cur.current,
+      t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 450);
+      cur.current = from + (value - from) * (1 - Math.pow(1 - k, 3));
+      setV(cur.current);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, off]);
+  return v;
+}
+
+function Estimator({ reduced }: { reduced: boolean }) {
+  const [type, setType] = useState<RateKey>("Villa");
+  const [area, setArea] = useState(3000);
+  const r = RATES[type];
+  const rawLo = area * r.lo,
+    rawHi = area * r.hi;
+  const lo = Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, rawLo));
+  const hi = Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, rawHi));
+  const months = Math.round(r.base + (area / 1000) * r.perK);
+  const tLo = useTween(lo, reduced),
+    tHi = useTween(hi, reduced);
+  const range = lo === hi ? inr(lo) : `${inr(lo)} – ${inr(hi)}`;
+  const fill = ((area - 1000) / 5000) * 100;
+  const left = ((tLo - MIN_BUDGET) / (MAX_BUDGET - MIN_BUDGET)) * 100;
+  const width = Math.max(2, ((tHi - tLo) / (MAX_BUDGET - MIN_BUDGET)) * 100);
+  const msg = `Hi Vinod Constructions, I used the cost estimator on your website.\nProject: ${type}\nBuilt-up area: ${area.toLocaleString("en-IN")} sq ft\nEstimate: ${range}\nTimeline: about ${months}–${months + 2} months\nPlease share a detailed quote.`;
+
+  return (
+    <div className="glass estimator relative overflow-hidden rounded-2xl p-6 shadow-rim md:p-10">
+      <span className="arch-grid" aria-hidden />
+      <div className="relative grid gap-8 md:grid-cols-[1.1fr_1fr]">
+        <div>
+          <h3 className="font-display text-3xl md:text-4xl">Hyderabad cost estimator</h3>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Pick a project type and built-up area for an indicative budget and timeline.
+          </p>
+          <div
+            role="radiogroup"
+            aria-label="Project type"
+            className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4"
+          >
+            {(Object.keys(RATES) as RateKey[]).map((k) => (
+              <button
+                key={k}
+                role="radio"
+                aria-checked={type === k}
+                onClick={() => setType(k)}
+                className={`rounded-lg border px-3 py-2.5 text-sm transition ${type === k ? "border-primary bg-primary/15 text-foreground shadow-rim" : "border-border bg-background/40 text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+          <div className="mt-8">
+            <div className="flex items-baseline justify-between">
+              <label htmlFor="area" className="text-sm text-muted-foreground">
+                Built-up area
+              </label>
+              <span className="font-display text-2xl">
+                {area.toLocaleString("en-IN")}{" "}
+                <span className="text-sm text-muted-foreground">sq ft</span>
+              </span>
+            </div>
+            <input
+              id="area"
+              type="range"
+              min={1000}
+              max={6000}
+              step={100}
+              value={area}
+              onChange={(e) => setArea(Number(e.target.value))}
+              className="range mt-3 w-full"
+              style={{ "--fill": `${fill}%` } as CSSProperties}
+            />
+            <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+              <span>1,000</span>
+              <span>6,000</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-xl border border-primary/25 bg-background/50 p-6">
+          <div>
+            <p className="text-xs uppercase tracking-[0.3em] text-primary">Estimated budget</p>
+            <p
+              className="mt-2 font-display text-4xl text-gradient-bronze md:text-5xl"
+              aria-live="polite"
+            >
+              {tLo === tHi ? inr(tLo) : `${inr(tLo)} – ${inr(tHi)}`}
+            </p>
+            <div className="relative mt-5 h-2 rounded-full bg-primary/15" aria-hidden>
+              <div
+                className="absolute inset-y-0 rounded-full bg-gradient-bronze shadow-rim"
+                style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }}
+              />
+            </div>
+            <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+              <span>₹25 L</span>
+              <span>₹1 Cr</span>
+            </div>
+            <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">Timeline</dt>
+                <dd className="font-display text-xl">
+                  {months}–{months + 2} months
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Rate range</dt>
+                <dd className="font-display text-xl">
+                  ₹{r.lo.toLocaleString("en-IN")}–{r.hi.toLocaleString("en-IN")}
+                  <span className="text-xs text-muted-foreground"> /sq ft</span>
+                </dd>
+              </div>
+            </dl>
+            {rawHi > MAX_BUDGET && (
+              <p className="mt-4 text-xs text-primary">
+                Higher specifications can go beyond ₹1 Cr. We'll quote those personally.
+              </p>
+            )}
+            {rawLo < MIN_BUDGET && (
+              <p className="mt-4 text-xs text-primary">Our projects start from ₹25 Lakhs.</p>
+            )}
+          </div>
+          <a
+            href={`${WA}?text=${encodeURIComponent(msg)}`}
+            target="_blank"
+            rel="noreferrer"
+            onMouseMove={(e) => magnet(e, reduced)}
+            onMouseLeave={untilt}
+            className="btn-shine mt-6 inline-flex items-center justify-center gap-2 rounded-md bg-gradient-bronze px-5 py-3 text-center font-semibold text-primary-foreground transition-transform duration-300 ease-out"
+          >
+            <WhatsAppIcon /> Enquire on WhatsApp with this estimate
+          </a>
+        </div>
+      </div>
+      <p className="relative mt-6 text-xs text-muted-foreground">
+        Indicative only, based on typical Hyderabad construction rates. Final pricing depends on
+        site, specifications and approvals.
+      </p>
+    </div>
+  );
+}
+
+const WhatsAppIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
+    <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 12 12 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z" />
+  </svg>
+);
+const PhoneIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    className="h-5 w-5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.8}
+    aria-hidden
+  >
+    <path
+      d="M5 3h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 12l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+const BadgeIcon = ({ kind }: { kind: "shield" | "seal" }) =>
+  kind === "shield" ? (
+    <svg
+      viewBox="0 0 48 48"
+      className="h-12 w-12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      aria-hidden
+    >
+      <path d="M24 4 7 10v12c0 11 7.3 18.6 17 22 9.7-3.4 17-11 17-22V10L24 4Z" />
+      <path d="m16 24 6 6 11-12" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ) : (
+    <svg
+      viewBox="0 0 48 48"
+      className="h-12 w-12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      aria-hidden
+    >
+      <circle cx="24" cy="20" r="13" />
+      <circle cx="24" cy="20" r="9" strokeDasharray="2 2.5" />
+      <path d="m17 31-3 13 10-5 10 5-3-13" strokeLinejoin="round" />
+      <text
+        x="24"
+        y="24"
+        textAnchor="middle"
+        fontSize="10"
+        fill="currentColor"
+        stroke="none"
+        fontFamily="serif"
+      >
+        10
+      </text>
+    </svg>
+  );
+
 function Index() {
   const reduced = useReducedMotion();
   const heroRef = useRef<HTMLElement>(null);
@@ -168,7 +462,6 @@ function Index() {
   const frameRef = useRef<HTMLDivElement>(null);
   const heroTextRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const ribbonRef = useRef<HTMLDivElement>(null);
   const glowRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   const [filter, setFilter] = useState<"All" | Cat>("All");
@@ -210,8 +503,6 @@ function Index() {
         );
         el.style.transform = `perspective(1600px) rotateX(${t * 9}deg) translateZ(${-Math.abs(t) * 140}px) scale(${1 - Math.abs(t) * 0.04})`;
       }
-      if (ribbonRef.current)
-        ribbonRef.current.style.transform = `translate3d(${-(y * 0.35) % 1400}px, 0, 0)`;
     };
     const on = () => {
       if (!raf) raf = requestAnimationFrame(run);
@@ -292,7 +583,7 @@ function Index() {
             Vinod <span className="text-primary">Constructions</span>
           </a>
           <ul className="hidden gap-6 text-sm text-muted-foreground md:flex">
-            {acts.slice(1).map(([id, l]) => (
+            {nav.map(([id, l]) => (
               <li key={id}>
                 <a className="nav-link hover:text-foreground" href={`#${id}`}>
                   {l}
@@ -372,7 +663,7 @@ function Index() {
               className="hero-in mt-7 flex flex-wrap gap-3"
               style={{ "--i": 4 } as CSSProperties}
             >
-              {acts.slice(1).map(([id, l], i) => (
+              {heroCtas.map(([id, l], i) => (
                 <a
                   key={id}
                   href={`#${id}`}
@@ -393,11 +684,19 @@ function Index() {
         />
       </section>
 
+      <Interlude
+        p={0.13}
+        n="02"
+        title="Every home starts below ground."
+        text="We mark the plot, dig to firm strata and pour reinforced footings and plinth beams before a single brick goes up."
+        points={["Site survey", "RCC footings", "Plinth beams"]}
+      />
+
       {/* ACT 2 — services */}
       <section
         id="services"
         data-depth
-        className="relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
+        className="scene-band relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
       >
         <p data-reveal className="reveal text-sm uppercase tracking-[0.3em] text-primary">
           02 · Services
@@ -426,27 +725,46 @@ function Index() {
         </div>
       </section>
 
-      {/* 3D ribbon */}
-      <div aria-hidden className="relative z-10 overflow-hidden py-10 [perspective:900px]">
-        <div className="ribbon-tilt border-y border-primary/30 bg-card/40 py-4 backdrop-blur-md">
-          <div
-            ref={ribbonRef}
-            className="flex w-max gap-10 whitespace-nowrap font-display text-3xl will-change-transform md:text-5xl"
-          >
-            {[...ribbon, ...ribbon, ...ribbon, ...ribbon].map((w, i) => (
-              <span key={i} className={i % 2 ? "text-outline" : "text-primary"}>
-                {w} <span className="text-primary/50">✦</span>
-              </span>
+      <Interlude
+        p={0.32}
+        n="03"
+        title="Brick by brick, course by course."
+        text="Quality bricks laid true to line and level, with RCC columns tying every wall into the frame."
+        points={["Quality bricks", "Plumb & level checks", "Proper curing"]}
+        align="right"
+      />
+
+      {/* 3D ribbon: continuous seamless marquee */}
+      <div aria-hidden className="relative z-10 overflow-hidden py-8 [perspective:900px] md:py-12">
+        <div className="ribbon-tilt border-y border-primary/40 bg-background/75 py-5 backdrop-blur-md md:py-6">
+          <div className="marquee font-display text-2xl md:text-5xl">
+            {[0, 1].map((g) => (
+              <div key={g} className="marquee-group">
+                {[...ribbon, ...ribbon].map((w, i) => (
+                  <span key={i} className="marquee-item">
+                    <span className={i % 2 ? "text-foreground" : "text-gradient-bronze"}>{w}</span>
+                    <span className="text-primary text-[0.6em]">✦</span>
+                  </span>
+                ))}
+              </div>
             ))}
           </div>
         </div>
       </div>
 
+      <Interlude
+        p={0.54}
+        n="04"
+        title="A frame engineered to last."
+        text="Columns, beams and slabs cast floor by floor, so the structure carries your home for generations."
+        points={["RCC frame", "Slab casting", "Structural checks"]}
+      />
+
       {/* ACT 3 — projects */}
       <section
         id="projects"
         data-depth
-        className="relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
+        className="scene-band relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
       >
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -485,7 +803,7 @@ function Index() {
                 onClick={() => setOpen(x)}
                 onMouseMove={(e) => tilt(e, reduced, 16)}
                 onMouseLeave={untilt}
-                className="tilt-card group relative block aspect-[4/3] w-full rounded-xl text-left shadow-depth"
+                className="tilt-card project-card group relative block aspect-[4/3] w-full rounded-xl text-left shadow-depth"
               >
                 <div className="absolute inset-0 overflow-hidden rounded-xl">
                   <img
@@ -497,8 +815,12 @@ function Index() {
                     className="absolute inset-0 h-full w-full scale-110 object-cover transition-transform duration-700 group-hover:scale-100"
                   />
                   <div className="absolute inset-0 bg-overlay-text" />
+                  <span className="arch-grid" aria-hidden />
+                  <span className="card-sheen" aria-hidden />
                   <span className="glare" />
                 </div>
+                <span className="corner corner-tl" aria-hidden />
+                <span className="corner corner-br" aria-hidden />
                 <div className="layer-3 absolute inset-x-0 bottom-0 p-5">
                   <span className="text-xs uppercase tracking-widest text-primary">{x.cat}</span>
                   <h3 className="mt-1 font-display text-xl">{x.title}</h3>
@@ -516,11 +838,20 @@ function Index() {
         </div>
       </section>
 
-      {/* ACT 4 — value + quote */}
+      <Interlude
+        p={0.76}
+        n="05"
+        title="Finished in stone, timber and glass."
+        text="Smooth plaster, natural stone cladding, warm timber accents and full-height glazing. The details that make a residence premium."
+        points={["Stone cladding", "Timber accents", "Glazing"]}
+        align="right"
+      />
+
+      {/* ACT 4 — why us */}
       <section
-        id="quote"
+        id="why"
         data-depth
-        className="relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
+        className="scene-band relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
       >
         <p data-reveal className="reveal text-sm uppercase tracking-[0.3em] text-primary">
           04 · Why Vinod Constructions
@@ -547,6 +878,74 @@ function Index() {
             </div>
           ))}
         </div>
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {badges.map((b, i) => (
+            <div key={b.t} data-reveal className="reveal" style={{ "--i": i } as CSSProperties}>
+              <div
+                onMouseMove={(e) => tilt(e, reduced, 10)}
+                onMouseLeave={untilt}
+                className="tilt-card glass trust-badge relative flex h-full items-center gap-5 rounded-xl p-5 shadow-depth"
+              >
+                <span className="glare" />
+                <span className="layer-3 shrink-0 text-primary">
+                  <BadgeIcon kind={b.icon} />
+                </span>
+                <div className="layer-1">
+                  <div className="font-display text-xl">{b.t}</div>
+                  <div className="mt-0.5 text-sm text-muted-foreground">{b.d}</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ACT 5 — estimator */}
+      <section
+        id="estimate"
+        data-depth
+        className="scene-band relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
+      >
+        <p data-reveal className="reveal text-sm uppercase tracking-[0.3em] text-primary">
+          05 · Plan your budget
+        </p>
+        <h2 data-reveal className="reveal mt-2 font-display text-4xl md:text-5xl">
+          What will your project cost?
+        </h2>
+        <div data-reveal className="reveal mt-10">
+          <Estimator reduced={reduced} />
+        </div>
+      </section>
+
+      <Interlude
+        p={0.87}
+        n="06"
+        title="Landscaped, lit and ready."
+        text="Lawns, a pool deck, a paved drive and a compound wall, so the home is complete the day you move in."
+        points={["Lawns & trees", "Pool deck", "Driveway"]}
+      />
+
+      <Interlude
+        p={0.975}
+        n="07"
+        title="Lights on. Welcome home."
+        text="A finished residence, handed over with every light, fitting and finish in place."
+        points={["Final inspection", "Snag-free handover", "Keys to you"]}
+        align="right"
+      />
+
+      {/* ACT 6 — contact / handover */}
+      <section
+        id="quote"
+        data-depth
+        className="scene-band relative z-10 mx-auto max-w-6xl scroll-mt-16 px-4 py-24 will-change-transform"
+      >
+        <p data-reveal className="reveal text-sm uppercase tracking-[0.3em] text-primary">
+          07 · Handover
+        </p>
+        <h2 data-reveal className="reveal mt-2 font-display text-4xl md:text-6xl">
+          Your keys, on time.
+        </h2>
         <div data-reveal className="reveal mt-10">
           <div className="glass grid gap-6 rounded-2xl p-6 shadow-rim md:grid-cols-2 md:p-10">
             <div>
@@ -619,9 +1018,29 @@ function Index() {
         </div>
       </section>
 
-      <footer className="relative z-10 border-t border-border bg-background/60 py-6 text-center text-sm text-muted-foreground backdrop-blur">
+      <footer className="relative z-10 border-t border-border bg-background/70 pb-28 pt-6 text-center text-sm text-muted-foreground backdrop-blur md:pb-6">
         © {new Date().getFullYear()} Vinod Constructions · Hyderabad, Telangana
       </footer>
+
+      {/* floating mobile contact dock */}
+      <nav aria-label="Quick contact" className="mobile-dock fixed inset-x-4 z-40 md:hidden">
+        <div className="glass flex gap-1.5 rounded-full p-1.5 shadow-rim">
+          <a
+            href={`tel:${PHONE}`}
+            className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold"
+          >
+            <PhoneIcon /> Call
+          </a>
+          <a
+            href={WA}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-shine flex flex-1 items-center justify-center gap-2 rounded-full bg-gradient-bronze px-4 py-3 text-sm font-semibold text-primary-foreground"
+          >
+            <WhatsAppIcon /> WhatsApp
+          </a>
+        </div>
+      </nav>
 
       {open && (
         <div
