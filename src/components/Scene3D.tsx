@@ -159,11 +159,17 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           return;
         }
         const mobile = window.innerWidth < 768;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.25 : 1.6));
+        // budget phones (≤4 cores or ≤3 GB RAM): no shadow pass, 1× pixel ratio
+        const nav = navigator as Navigator & { deviceMemory?: number };
+        const lowPower =
+          mobile && ((nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 3);
+        renderer.setPixelRatio(
+          Math.min(window.devicePixelRatio, lowPower ? 1 : mobile ? 1.25 : 1.6),
+        );
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.6;
-        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.enabled = !lowPower;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         el.appendChild(renderer.domElement);
         renderer.domElement.style.opacity = "0";
@@ -729,6 +735,7 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
         scene.add(bricks);
         all.push(bricks);
         let lastAnimFrom = 0;
+        let lastLaid = -1;
 
         // brick pallets on site that shrink as bricks are laid
         const stackN = 6 * 6 * 8;
@@ -1102,18 +1109,30 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           my = 0,
           tmx = 0,
           tmy = 0;
-        const readScroll = () => {
-          const vh = window.innerHeight,
-            y = window.scrollY + vh / 2;
-          const end = document.documentElement.scrollHeight - vh / 2;
-          const pts: [number, number][] = [[vh / 2, 0]];
+        // Stage anchors are measured once and on layout change, not on every scroll event
+        // (getBoundingClientRect per scroll forces layout).
+        let pts: [number, number][] = [];
+        const measure = () => {
+          const vh = window.innerHeight;
+          const next: [number, number][] = [[vh / 2, 0]];
           document.querySelectorAll<HTMLElement>("[data-stage-p]").forEach((n) => {
             const r = n.getBoundingClientRect();
-            pts.push([r.top + window.scrollY + r.height / 2, Number(n.dataset["stageP"])]);
+            next.push([r.top + window.scrollY + r.height / 2, Number(n.dataset["stageP"])]);
           });
-          pts.push([end, 1]);
-          pts.sort((a, b) => a[0] - b[0]);
-          if (y <= pts[0]![0]) return void (target = 0);
+          next.push([document.documentElement.scrollHeight - vh / 2, 1]);
+          pts = next.sort((a, b) => a[0] - b[0]);
+        };
+        measure();
+        const layoutObserver = new ResizeObserver(() => {
+          measure();
+          readScroll();
+        });
+        layoutObserver.observe(document.body);
+        let lastActivity = performance.now();
+        const readScroll = () => {
+          lastActivity = performance.now();
+          const y = window.scrollY + window.innerHeight / 2;
+          if (!pts.length || y <= pts[0]![0]) return void (target = 0);
           for (let i = 1; i < pts.length; i++)
             if (y <= pts[i]![0]) {
               const [y0, p0] = pts[i - 1]!,
@@ -1183,19 +1202,28 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           const n = Math.min(bricksAll.length, Math.ceil(laid));
           const K = 90; // bricks still "landing"
           const from = Math.max(0, n - K);
-          for (let i = Math.min(lastAnimFrom, from); i < n; i++) {
-            if (i < from) bricks.setMatrixAt(i, baseMat[i]!);
-            else {
-              const f = clamp01((laid - i) / K); // 0 = just appeared, 1 = settled
-              const drop = (1 - easeOut(f)) * 0.9;
-              dummy.matrix.copy(baseMat[i]!);
-              dummy.matrix.elements[13] += drop;
-              bricks.setMatrixAt(i, dummy.matrix);
+          const start = Math.min(lastAnimFrom, from);
+          // only touch (and upload) instances that moved; nothing at all while scroll is still
+          const changed = laid !== lastLaid && n > start;
+          if (changed)
+            for (let i = start; i < n; i++) {
+              if (i < from) bricks.setMatrixAt(i, baseMat[i]!);
+              else {
+                const f = clamp01((laid - i) / K); // 0 = just appeared, 1 = settled
+                const drop = (1 - easeOut(f)) * 0.9;
+                dummy.matrix.copy(baseMat[i]!);
+                dummy.matrix.elements[13] += drop;
+                bricks.setMatrixAt(i, dummy.matrix);
+              }
             }
-          }
           lastAnimFrom = from;
+          lastLaid = laid;
           bricks.count = n;
-          bricks.instanceMatrix.needsUpdate = true;
+          if (changed) {
+            bricks.instanceMatrix.clearUpdateRanges();
+            bricks.instanceMatrix.addUpdateRange(start * 16, (n - start) * 16);
+            bricks.instanceMatrix.needsUpdate = true;
+          }
           stack.count =
             p < 0.15
               ? 0
@@ -1394,16 +1422,30 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           else renderer.render(scene, camera);
         };
 
-        let raf = 0;
-        const loop = () => {
+        // Once the story has settled and nobody has scrolled or moved the pointer for a
+        // moment, only the slow ambient drift is animating: drop to 30 fps (15 on phones).
+        const IDLE_AFTER = 2500,
+          IDLE_FRAME = mobile ? 1000 / 15 : 1000 / 30;
+        let raf = 0,
+          lastFrame = 0;
+        const loop = (now: number) => {
           raf = requestAnimationFrame(loop);
-          if (!document.hidden) render();
+          if (document.hidden) return;
+          const settled =
+            Math.abs(target - p) < 1e-4 &&
+            Math.abs(tmx - mx) < 1e-3 &&
+            Math.abs(tmy - my) < 1e-3 &&
+            now - lastActivity > IDLE_AFTER;
+          if (settled && now - lastFrame < IDLE_FRAME) return;
+          lastFrame = now;
+          render();
         };
         const onScroll = () => {
           readScroll();
           if (reduced) render();
         };
         const onMove = (e: PointerEvent) => {
+          lastActivity = performance.now();
           tmx = e.clientX / window.innerWidth - 0.5;
           tmy = e.clientY / window.innerHeight - 0.5;
         };
@@ -1412,6 +1454,7 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
           camera.updateProjectionMatrix();
           renderer.setSize(window.innerWidth, window.innerHeight);
           composer?.setSize(window.innerWidth, window.innerHeight);
+          measure();
           readScroll();
           if (reduced) render();
         };
@@ -1420,10 +1463,11 @@ export default function Scene3D({ reduced }: { reduced: boolean }) {
         window.addEventListener("resize", onResize);
         render();
         requestAnimationFrame(() => (renderer.domElement.style.opacity = "1"));
-        if (!reduced) loop();
+        if (!reduced) raf = requestAnimationFrame(loop);
 
         cleanup = () => {
           cancelAnimationFrame(raf);
+          layoutObserver.disconnect();
           window.removeEventListener("scroll", onScroll);
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("resize", onResize);
