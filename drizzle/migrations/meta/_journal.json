@@ -1,5 +1,20 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796059813605,
+      "tag": "0000_create_leads_admin_and_client_portal",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796060015783,
+      "tag": "0001_restrict_handle_new_user_execute",
+      "breakpoints": true
+    }
+  ]
 }

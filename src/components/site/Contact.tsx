@@ -1,9 +1,17 @@
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
 import { PHONE, PHONE_LABEL, QUOTE_FORM_TYPES } from "@/config/site";
+import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps } from "@/lib/motion";
 import { waLink } from "@/lib/whatsapp";
 import { SceneSection, SectionHeading } from "./section";
 
 export function Contact({ reduced }: { reduced: boolean }) {
+  const submitLead = useServerFn(submitEnquiryLead);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
+
   return (
     <SceneSection id="quote">
       <SectionHeading kicker="07 · Handover" title="Your keys, on time." size="lg" />
@@ -36,11 +44,26 @@ export function Contact({ reduced }: { reduced: boolean }) {
           </div>
           <form
             className="grid gap-3"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              const msg = `Quote request\nName: ${f.get("name")}\nPhone: ${f.get("phone")}\nType: ${f.get("type")}\nDetails: ${f.get("details")}`;
-              window.open(waLink(msg), "_blank", "noopener,noreferrer");
+              setError(null);
+              setSubmitting(true);
+              const form = e.currentTarget;
+              const f = new FormData(form);
+              const name = String(f.get("name") ?? "").trim();
+              const phone = String(f.get("phone") ?? "").trim();
+              const projectType = String(f.get("type") ?? "").trim();
+              const details = String(f.get("details") ?? "").trim();
+              try {
+                await submitLead({ data: { name, phone, projectType, details } });
+                const msg = `Quote request\nName: ${name}\nPhone: ${phone}\nType: ${projectType}\nDetails: ${details}`;
+                setSubmittedMsg(msg);
+                form.reset();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Could not save your request. Please try again.");
+              } finally {
+                setSubmitting(false);
+              }
             }}
           >
             <label htmlFor="q-name" className="sr-only">
@@ -87,10 +110,29 @@ export function Contact({ reduced }: { reduced: boolean }) {
             />
             <button
               type="submit"
-              className="btn-shine rounded-md bg-gradient-bronze px-5 py-3 font-semibold text-primary-foreground transition hover:shadow-rim"
+              disabled={submitting}
+              className="btn-shine rounded-md bg-gradient-bronze px-5 py-3 font-semibold text-primary-foreground transition hover:shadow-rim disabled:opacity-60"
             >
-              Request a quote
+              {submitting ? "Saving request…" : "Request a quote"}
             </button>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {submittedMsg && (
+              <div role="status" className="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm">
+                <p className="font-medium text-foreground">Quote request saved. Our team will contact you soon.</p>
+                <a
+                  href={waLink(submittedMsg)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-block text-xs text-primary underline"
+                >
+                  Also send this on WhatsApp ↗
+                </a>
+              </div>
+            )}
           </form>
         </div>
       </div>
