@@ -139,7 +139,6 @@ body { font-family: var(--font-sans); }
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: sheen 6s ease-in-out infinite;
 }
-.text-outline { color: transparent; -webkit-text-stroke: 1px oklch(0.96 0.007 80 / 55%); }
 @keyframes sheen { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
 
 /* ---------- 3D backdrop ---------- */
@@ -252,14 +251,26 @@ body { font-family: var(--font-sans); }
 @keyframes cue { 0% { opacity: 0; transform: translateY(0); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(14px); } }
 
 /* ---------- scroll reveal ---------- */
+/* hidden only after JS marks <html class="reveal-ready">, so no-JS visitors still see content */
 .reveal {
-  opacity: 0;
-  transform: perspective(1200px) translate3d(0, 80px, -160px) rotateX(22deg);
   transform-origin: 50% 100%;
   transition: opacity 1s cubic-bezier(0.2, 0.7, 0.2, 1), transform 1.2s cubic-bezier(0.2, 0.7, 0.2, 1);
   transition-delay: calc(var(--i, 0) * 0.12s);
 }
-.reveal[data-in] { opacity: 1; transform: none; }
+.reveal-ready .reveal:not([data-in]) {
+  opacity: 0;
+  transform: perspective(1200px) translate3d(0, 80px, -160px) rotateX(22deg);
+}
+
+/* ---------- accessibility ---------- */
+:focus-visible { outline: 2px solid var(--bronze); outline-offset: 3px; border-radius: 4px; }
+.skip-link {
+  position: fixed; left: 1rem; top: 0.75rem; z-index: 60;
+  padding: 0.6rem 1rem; border-radius: 0.5rem;
+  background: var(--bronze); color: var(--slate); font-weight: 600;
+  transform: translateY(-200%); transition: transform 0.2s;
+}
+.skip-link:focus { transform: none; }
 
 /* ---------- ribbon: gentle tilt on phones so text never clips ---------- */
 .ribbon-tilt { transform: rotateX(4deg) rotateZ(-1deg) scale(1.04); box-shadow: 0 30px 60px -30px oklch(0 0 0 / 80%); }
@@ -319,5 +330,5 @@ body { font-family: var(--font-sans); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .reveal { opacity: 1; transform: none; }
+  .reveal-ready .reveal:not([data-in]) { opacity: 1; transform: none; }
 }
