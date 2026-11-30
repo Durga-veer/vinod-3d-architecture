@@ -349,11 +349,26 @@ function AdminDashboardPage() {
                     <article key={p.id} className="glass rounded-xl p-5 shadow-rim">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <h3 className="font-display text-xl">{p.title}</h3>
+                          <h3 className="font-display text-xl">
+                            <Link
+                              to="/admin/projects/$id"
+                              params={{ id: p.id }}
+                              className="hover:text-primary"
+                            >
+                              {p.title}
+                            </Link>
+                          </h3>
                           {p.location && (
                             <p className="text-xs text-muted-foreground">{p.location}</p>
                           )}
                         </div>
+                        <Link
+                          to="/admin/projects/$id"
+                          params={{ id: p.id }}
+                          className="ml-auto rounded-md bg-gradient-bronze px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                        >
+                          Manage project →
+                        </Link>
                         <select
                           aria-label={`Stage for ${p.title}`}
                           value={p.stage}

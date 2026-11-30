@@ -8,13 +8,14 @@ const authSearchSchema = z.object({
   redirect: z.string().optional(),
 });
 
-const QUOTE_PATH =
-  /^\/admin\/quotes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const ADMIN_RECORD_PATH =
+  /^\/admin\/(quotes|projects)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /** Only known in-app destinations are allowed (no open redirects via ?redirect=). */
 function safeRedirect(path?: string) {
-  const quote = path?.match(QUOTE_PATH);
-  if (quote) return { to: "/admin/quotes/$id", params: { id: quote[1]! } } as const;
+  const m = path?.match(ADMIN_RECORD_PATH);
+  if (m?.[1] === "quotes") return { to: "/admin/quotes/$id", params: { id: m[2]! } } as const;
+  if (m?.[1] === "projects") return { to: "/admin/projects/$id", params: { id: m[2]! } } as const;
   if (path === "/admin") return { to: "/admin" } as const;
   return { to: "/portal" } as const;
 }

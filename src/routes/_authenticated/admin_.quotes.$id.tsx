@@ -19,6 +19,7 @@ import {
   type QuoteLine,
   type QuoteStatus,
 } from "@/lib/quote-math";
+import { createProjectFromQuote } from "@/lib/projects.functions";
 import { waLink } from "@/lib/whatsapp";
 
 export const Route = createFileRoute("/_authenticated/admin_/quotes/$id")({
@@ -91,6 +92,7 @@ function QuoteEditorPage() {
   const save = useServerFn(saveQuote);
   const setStatus = useServerFn(setQuoteStatus);
   const duplicate = useServerFn(duplicateQuote);
+  const startProject = useServerFn(createProjectFromQuote);
   const remove = useServerFn(deleteQuote);
 
   const quoteQuery = useQuery({
@@ -495,6 +497,23 @@ function QuoteEditorPage() {
             >
               Duplicate
             </button>
+            {quote.status === "accepted" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    // returns the existing project if this quote already started one
+                    const { id: projectId } = await startProject({ data: { quoteId: id } });
+                    await queryClient.invalidateQueries({ queryKey: ["admin-projects"] });
+                    navigate({ to: "/admin/projects/$id", params: { id: projectId } });
+                  }, "Project ready.")
+                }
+                className="rounded-md bg-gradient-bronze px-3 py-1.5 font-semibold text-primary-foreground"
+              >
+                Start project →
+              </button>
+            )}
             {quote.status === "draft" && (
               <button
                 type="button"
