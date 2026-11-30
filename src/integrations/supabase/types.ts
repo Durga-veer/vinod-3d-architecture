@@ -17,31 +17,43 @@ export type Database = {
       client_projects: {
         Row: {
           client_user_id: string | null
+          contract_value: number | null
           created_at: string
           id: string
           location: string | null
+          quote_id: string | null
           stage: string
+          start_date: string | null
           summary: string | null
+          target_handover: string | null
           title: string
           updated_at: string
         }
         Insert: {
           client_user_id?: string | null
+          contract_value?: number | null
           created_at?: string
           id?: string
           location?: string | null
+          quote_id?: string | null
           stage?: string
+          start_date?: string | null
           summary?: string | null
+          target_handover?: string | null
           title: string
           updated_at?: string
         }
         Update: {
           client_user_id?: string | null
+          contract_value?: number | null
           created_at?: string
           id?: string
           location?: string | null
+          quote_id?: string | null
           stage?: string
+          start_date?: string | null
           summary?: string | null
+          target_handover?: string | null
           title?: string
           updated_at?: string
         }
@@ -51,6 +63,13 @@ export type Database = {
             columns: ["client_user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_projects_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
             referencedColumns: ["id"]
           },
         ]
@@ -185,6 +204,184 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "project_documents_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "client_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_milestones: {
+        Row: {
+          completed_on: string | null
+          id: string
+          notes: string | null
+          planned_date: string | null
+          project_id: string
+          sort_order: number
+          stage: string
+          title: string
+        }
+        Insert: {
+          completed_on?: string | null
+          id?: string
+          notes?: string | null
+          planned_date?: string | null
+          project_id: string
+          sort_order?: number
+          stage: string
+          title: string
+        }
+        Update: {
+          completed_on?: string | null
+          id?: string
+          notes?: string | null
+          planned_date?: string | null
+          project_id?: string
+          sort_order?: number
+          stage?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_milestones_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "client_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_payments: {
+        Row: {
+          amount: number
+          created_at: string
+          due_date: string | null
+          id: string
+          label: string
+          paid_on: string | null
+          payment_ref: string | null
+          project_id: string
+          sort_order: number
+          stage: string | null
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          due_date?: string | null
+          id?: string
+          label: string
+          paid_on?: string | null
+          payment_ref?: string | null
+          project_id: string
+          sort_order?: number
+          stage?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          due_date?: string | null
+          id?: string
+          label?: string
+          paid_on?: string | null
+          payment_ref?: string | null
+          project_id?: string
+          sort_order?: number
+          stage?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_payments_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "client_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_photos: {
+        Row: {
+          caption: string | null
+          created_at: string
+          id: string
+          project_id: string
+          storage_path: string
+          update_id: string | null
+          visible_to_client: boolean
+        }
+        Insert: {
+          caption?: string | null
+          created_at?: string
+          id?: string
+          project_id: string
+          storage_path: string
+          update_id?: string | null
+          visible_to_client?: boolean
+        }
+        Update: {
+          caption?: string | null
+          created_at?: string
+          id?: string
+          project_id?: string
+          storage_path?: string
+          update_id?: string | null
+          visible_to_client?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_photos_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "client_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_photos_update_id_fkey"
+            columns: ["update_id"]
+            isOneToOne: false
+            referencedRelation: "project_updates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_updates: {
+        Row: {
+          author_id: string | null
+          body: string
+          created_at: string
+          id: string
+          project_id: string
+          stage: string | null
+          visible_to_client: boolean
+        }
+        Insert: {
+          author_id?: string | null
+          body: string
+          created_at?: string
+          id?: string
+          project_id: string
+          stage?: string | null
+          visible_to_client?: boolean
+        }
+        Update: {
+          author_id?: string | null
+          body?: string
+          created_at?: string
+          id?: string
+          project_id?: string
+          stage?: string | null
+          visible_to_client?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_updates_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_updates_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "client_projects"
