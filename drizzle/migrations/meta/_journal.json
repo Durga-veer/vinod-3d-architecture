@@ -36,6 +36,13 @@
       "when": 1796063332448,
       "tag": "0004_create_site_settings_rate_cards_and_portfolio",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796063425447,
+      "tag": "0005_tighten_site_settings_and_portfolio_storage_policies",
+      "breakpoints": true
     }
   ]
 }
