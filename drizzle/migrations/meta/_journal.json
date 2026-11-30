@@ -22,6 +22,13 @@
       "when": 1796062631938,
       "tag": "0002_tighten_enquiry_leads_insert_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796062700600,
+      "tag": "0003_harden_enquiry_leads_and_client_projects",
+      "breakpoints": true
     }
   ]
 }
