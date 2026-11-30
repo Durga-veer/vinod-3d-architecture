@@ -85,6 +85,51 @@ export type Database = {
         }
         Relationships: []
       }
+      portfolio_projects: {
+        Row: {
+          category: string
+          created_at: string
+          description: string
+          id: string
+          image_path: string | null
+          is_published: boolean
+          location: string
+          scale: string
+          sort_order: number
+          title: string
+          updated_at: string
+          value_label: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          description: string
+          id?: string
+          image_path?: string | null
+          is_published?: boolean
+          location: string
+          scale: string
+          sort_order?: number
+          title: string
+          updated_at?: string
+          value_label: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          description?: string
+          id?: string
+          image_path?: string | null
+          is_published?: boolean
+          location?: string
+          scale?: string
+          sort_order?: number
+          title?: string
+          updated_at?: string
+          value_label?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -146,6 +191,60 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      rate_cards: {
+        Row: {
+          base_months: number
+          months_per_1000: number
+          project_type: string
+          rate_hi: number
+          rate_lo: number
+          updated_at: string
+        }
+        Insert: {
+          base_months: number
+          months_per_1000: number
+          project_type: string
+          rate_hi: number
+          rate_lo: number
+          updated_at?: string
+        }
+        Update: {
+          base_months?: number
+          months_per_1000?: number
+          project_type?: string
+          rate_hi?: number
+          rate_lo?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      site_settings: {
+        Row: {
+          id: number
+          phone: string
+          phone_label: string
+          show_ghmc_badge: boolean
+          show_warranty_badge: boolean
+          updated_at: string
+        }
+        Insert: {
+          id?: number
+          phone: string
+          phone_label: string
+          show_ghmc_badge?: boolean
+          show_warranty_badge?: boolean
+          updated_at?: string
+        }
+        Update: {
+          id?: number
+          phone?: string
+          phone_label?: string
+          show_ghmc_badge?: boolean
+          show_warranty_badge?: boolean
+          updated_at?: string
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {
