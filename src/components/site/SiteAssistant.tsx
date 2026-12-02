@@ -127,7 +127,11 @@ export function SiteAssistant() {
             </button>
           </header>
 
-          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
+          <div
+            data-lenis-prevent
+            className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm"
+            aria-live="polite"
+          >
             <Bubble role="assistant">{GREETING}</Bubble>
             {signedIn === false && (
               <div className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-xs">

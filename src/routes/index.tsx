@@ -15,6 +15,8 @@ import { getPublicSiteData } from "@/lib/site-data.functions";
 import { WhyUs } from "@/components/site/WhyUs";
 import { interludes, PHONE, services } from "@/config/site";
 import { useCursorFx, useReveal, useScrollEffects } from "@/hooks/use-scroll-effects";
+import { useSmoothScroll } from "@/hooks/use-smooth-scroll";
+import "lenis/dist/lenis.css";
 import { useReducedMotion } from "@/lib/motion";
 import { track } from "@/lib/track";
 
@@ -88,6 +90,7 @@ function HomePage() {
   const glowRef = useCursorFx(reduced);
   const [mounted, setMounted] = useState(false);
   useReveal(reduced);
+  useSmoothScroll(reduced);
   useEffect(() => setMounted(true), []);
   // anonymous analytics: one page view, plus WhatsApp / call taps anywhere on the page
   useEffect(() => {
