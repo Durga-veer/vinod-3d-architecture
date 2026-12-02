@@ -1,0 +1,1045 @@
+import { useEffect, useRef } from "react";
+import type * as T from "three";
+
+/**
+ * Homepage backdrop: a luxury villa on a lake at night, built as you scroll. The story opens
+ * on a single brick in a spotlight; it multiplies into a brick feature wall, the floors and
+ * glass rise, the roof lands, the lights come on, the garden grows, and the camera pulls back
+ * to the finished villa. Procedural geometry, photo-scanned PBR textures and a real
+ * night-sky HDRI from /public/textures (Poly Haven, CC0). three.js loads lazily; the canvas
+ * is decorative (aria-hidden).
+ *
+ * Desktop: mirror reflections, ambient occlusion and bloom (AO drops out on slow GPUs).
+ * Phones: lighter reflections, no AO. Reduced motion: no animation loop, renders on scroll.
+ */
+
+// camera path keyframes over story progress 0..1 (metres; the villa faces +z, the lake)
+const PATH: { pos: [number, number, number]; look: [number, number, number] }[] = [
+  { pos: [-4.3, 2.75, 8.6], look: [-6, 2.3, 6] }, // the hero brick, close
+  { pos: [1, 5, 17], look: [-9.4, 3.8, -4] }, // the brick wall climbing
+  { pos: [16, 9, 31], look: [0, 3.5, -3] }, // floors and roof arriving
+  { pos: [-6, 21, 28], look: [0, 1.5, -4] }, // aerial as it completes
+  { pos: [-21, 3.6, 12], look: [-4, 2.4, -1] }, // pool side: lights come on
+  { pos: [7.5, 1.9, 17.5], look: [0, 3.6, -3] }, // the jetty, garden growing
+  { pos: [0, 7.5, 40], look: [0, 3.6, -3] }, // the finished villa, wide
+];
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+let seed = 11;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+export default function LuxuryScene({ reduced }: { reduced: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    let cleanup = () => {};
+
+    Promise.all([
+      import("three"),
+      import("three/examples/jsm/objects/Reflector.js"),
+      import("three/examples/jsm/loaders/RGBELoader.js"),
+      import("three/examples/jsm/postprocessing/EffectComposer.js"),
+      import("three/examples/jsm/postprocessing/RenderPass.js"),
+      import("three/examples/jsm/postprocessing/GTAOPass.js"),
+      import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
+      import("three/examples/jsm/postprocessing/OutputPass.js"),
+      import("three/examples/jsm/geometries/RoundedBoxGeometry.js"),
+    ]).then(
+      ([
+        THREE,
+        { Reflector },
+        { RGBELoader },
+        { EffectComposer },
+        { RenderPass },
+        { GTAOPass },
+        { UnrealBloomPass },
+        { OutputPass },
+        { RoundedBoxGeometry },
+      ]) => {
+        const el = host.current;
+        if (disposed || !el) return;
+        seed = 11;
+
+        let renderer: T.WebGLRenderer;
+        try {
+          renderer = new THREE.WebGLRenderer({
+            antialias: true,
+            powerPreference: "high-performance",
+          });
+        } catch {
+          return; // no WebGL: the page simply keeps its dark background
+        }
+        const mobile = window.innerWidth < 768;
+        const nav = navigator as Navigator & { deviceMemory?: number };
+        const lowPower =
+          mobile && ((nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 3);
+        const size = () => ({ w: window.innerWidth, h: window.innerHeight });
+        const s0 = size();
+        renderer.setPixelRatio(
+          Math.min(window.devicePixelRatio, lowPower ? 1 : mobile ? 1.25 : 1.3),
+        );
+        renderer.setSize(s0.w, s0.h);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 0.9;
+        renderer.shadowMap.enabled = !lowPower;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        el.appendChild(renderer.domElement);
+        renderer.domElement.style.opacity = "0";
+        renderer.domElement.style.transition = "opacity 1.6s ease";
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x05080d);
+        scene.fog = new THREE.FogExp2(0x04070c, 0.006);
+        const camera = new THREE.PerspectiveCamera(mobile ? 52 : 36, s0.w / s0.h, 0.3, 1200);
+
+        // ---------- materials (plain colours first, photo textures swap in when loaded) ----------
+        const std = (o: T.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
+        const M = {
+          plaster: std({ color: 0xeeeae2, roughness: 0.85 }),
+          stone: std({ color: 0x8b8378, roughness: 0.8 }),
+          wood: std({ color: 0x7a5236, roughness: 0.6 }),
+          deck: std({ color: 0x6b4a32, roughness: 0.65 }),
+          travertine: std({ color: 0xd9cdb8, roughness: 0.7 }),
+          lawn: std({ color: 0x24361c, roughness: 1 }),
+          hedge: std({ color: 0x1c2e17, roughness: 0.95 }),
+          dark: std({ color: 0x15171a, metalness: 0.6, roughness: 0.4 }),
+          steel: std({ color: 0x2a2d31, metalness: 0.85, roughness: 0.3 }),
+          sofa: std({ color: 0xcfc3ae, roughness: 0.9 }),
+          oak: std({ color: 0x8a6440, roughness: 0.5 }),
+          glass: new THREE.MeshPhysicalMaterial({
+            color: 0x1a2630,
+            roughness: 0.04,
+            metalness: 0,
+            transparent: true,
+            opacity: 0.22,
+            envMapIntensity: 1.6,
+            depthWrite: false,
+          }),
+          led: std({ color: 0x111111, emissive: 0xffd2a0, emissiveIntensity: 5 }),
+          lamp: std({ color: 0x111111, emissive: 0xffc98a, emissiveIntensity: 7 }),
+          poolWater: std({
+            color: 0x0a6f8f,
+            emissive: 0x14b8e6,
+            emissiveIntensity: 1.1,
+            roughness: 0.08,
+            transparent: true,
+            opacity: 0.92,
+          }),
+          city: new THREE.MeshBasicMaterial({ color: 0xffc58a, fog: false }),
+          hill: std({ color: 0x0b1015, roughness: 1 }),
+        };
+
+        // interior "rooms" behind the glass: a warm wall with soft pools of lamplight
+        const roomTex = (() => {
+          const c = document.createElement("canvas");
+          c.width = 512;
+          c.height = 256;
+          const g = c.getContext("2d")!;
+          const bg = g.createLinearGradient(0, 0, 0, 256);
+          bg.addColorStop(0, "#3a2414");
+          bg.addColorStop(1, "#7a4a24");
+          g.fillStyle = bg;
+          g.fillRect(0, 0, 512, 256);
+          for (let i = 0; i < 6; i++) {
+            const x = 40 + i * 86 + rnd() * 20;
+            const r = g.createRadialGradient(x, 40, 4, x, 90, 130);
+            r.addColorStop(0, "rgba(255,214,160,0.95)");
+            r.addColorStop(1, "rgba(255,170,90,0)");
+            g.fillStyle = r;
+            g.fillRect(0, 0, 512, 256);
+          }
+          const t = new THREE.CanvasTexture(c);
+          t.colorSpace = THREE.SRGBColorSpace;
+          return t;
+        })();
+        const roomMat = new THREE.MeshBasicMaterial({ map: roomTex, color: 0xffffff, fog: false });
+        roomMat.color.setScalar(1.6); // HDR: a little of it blooms
+
+        // ---------- geometry helpers ----------
+        /** Box with UVs scaled so `tile` metres = one texture repeat on every face. */
+        const boxGeo = (w: number, h: number, d: number, tile = 2) => {
+          const g = new THREE.BoxGeometry(w, h, d);
+          const uv = g.attributes["uv"] as T.BufferAttribute;
+          const dims = [
+            [d, h],
+            [d, h],
+            [w, d],
+            [w, d],
+            [w, h],
+            [w, h],
+          ];
+          for (let f = 0; f < 6; f++)
+            for (let k = 0; k < 4; k++) {
+              const i = f * 4 + k;
+              uv.setXY(i, (uv.getX(i) * dims[f]![0]!) / tile, (uv.getY(i) * dims[f]![1]!) / tile);
+            }
+          return g;
+        };
+        const geos: T.BufferGeometry[] = [];
+
+        // ---------- build story: each piece knows when (story progress 0..1) it arrives ----------
+        // rise: grows up from its base · drop: lowers into place from above · grow: scales up
+        type Kind = "rise" | "drop" | "grow";
+        type Piece = { o: T.Object3D; kind: Kind; a: number; b: number; y: number; h: number };
+        const pieces: Piece[] = [];
+        let phase: { t0: number; t1: number; kind: Kind; items: Piece[] } | null = null;
+        const beginPhase = (t0: number, t1: number, kind: Kind) => {
+          phase = { t0, t1, kind, items: [] };
+        };
+        /** Stagger the phase's pieces so they arrive one after another across its window. */
+        const endPhase = () => {
+          if (!phase) return;
+          const { t0, t1, items } = phase;
+          const span = t1 - t0,
+            n = items.length;
+          const dur = Math.min(span, Math.max(span * 0.3, (span / Math.max(1, n)) * 4));
+          items.forEach((it, i) => {
+            it.a = t0 + (span - dur) * (n > 1 ? i / (n - 1) : 0);
+            it.b = it.a + dur;
+          });
+          phase = null;
+        };
+        const track = (o: T.Object3D, h: number) => {
+          if (!phase) return;
+          const it: Piece = { o, kind: phase.kind, a: 0, b: 1, y: o.position.y, h };
+          pieces.push(it);
+          phase.items.push(it);
+        };
+        /** Axis-aligned box from min/max corners. */
+        const block = (
+          mat: T.Material,
+          x0: number,
+          x1: number,
+          y0: number,
+          y1: number,
+          z0: number,
+          z1: number,
+          tile = 2,
+          shadow = true,
+          parent: T.Object3D = scene,
+        ) => {
+          const g = boxGeo(x1 - x0, y1 - y0, z1 - z0, tile);
+          geos.push(g);
+          const m = new THREE.Mesh(g, mat);
+          m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+          m.castShadow = shadow;
+          m.receiveShadow = true;
+          parent.add(m);
+          track(m, y1 - y0);
+          return m;
+        };
+
+        // ---------- lake (mirror with ripples) ----------
+        const rippleShader = {
+          name: "LakeReflector",
+          uniforms: {
+            color: { value: null },
+            tDiffuse: { value: null },
+            textureMatrix: { value: null },
+            time: { value: 0 },
+          },
+          vertexShader: /* glsl */ `
+            uniform mat4 textureMatrix;
+            varying vec4 vUv;
+            varying vec3 vWorld;
+            void main() {
+              vUv = textureMatrix * vec4(position, 1.0);
+              vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform vec3 color;
+            uniform sampler2D tDiffuse;
+            uniform float time;
+            varying vec4 vUv;
+            varying vec3 vWorld;
+            void main() {
+              vec2 p = vWorld.xz;
+              vec2 d = vec2(
+                sin(p.x * 0.9 + time * 0.7) + 0.6 * sin(p.y * 1.7 - time * 0.9) + 0.3 * sin((p.x + p.y) * 3.1 + time * 1.3),
+                cos(p.y * 1.1 + time * 0.6) + 0.5 * sin(p.x * 2.3 + time * 1.1) + 0.3 * cos((p.x - p.y) * 2.7 - time)
+              ) * 0.0022;
+              vec4 uv = vUv;
+              uv.xy += d * uv.w;
+              vec3 refl = texture2DProj(tDiffuse, uv).rgb;
+              // deep water: dark tint, slightly brighter toward the horizon
+              float far = clamp(length(vWorld - cameraPosition) / 260.0, 0.0, 1.0);
+              vec3 col = refl * color * (0.75 + 0.25 * far) + vec3(0.004, 0.008, 0.012);
+              gl_FragColor = vec4(col, 1.0);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
+            }`,
+        };
+        const lakeGeo = new THREE.PlaneGeometry(900, 900);
+        geos.push(lakeGeo);
+        const rs = mobile ? 0.3 : 0.45; // reflection resolution: ripples soften it anyway
+        const lake = new Reflector(lakeGeo, {
+          textureWidth: Math.round(s0.w * rs * renderer.getPixelRatio()),
+          textureHeight: Math.round(s0.h * rs * renderer.getPixelRatio()),
+          color: 0x6f7e88,
+          clipBias: 0.003,
+          shader: rippleShader,
+          multisample: 0,
+        });
+        lake.rotation.x = -Math.PI / 2;
+        lake.position.y = 0;
+        scene.add(lake);
+        const lakeTime = (lake.material as T.ShaderMaterial).uniforms["time"]!;
+
+        // ---------- site: lawn plateau, stone edge, travertine terrace ----------
+        const G = 0.55; // ground level above the water
+        block(M.stone, -34, 34, -0.6, G - 0.05, 5.6, 6.2, 1.6); // retaining wall at the waterline
+        block(M.lawn, -34, 34, -0.6, G - 0.02, -40, 5.6, 4, false);
+        block(M.travertine, -14, 13, G - 0.02, G + 0.06, -12, 5.6, 1.2); // terrace
+        block(M.travertine, -14.5, 13.5, G - 0.6, G + 0.07, 5.55, 6.3, 1.2); // coping on the wall
+
+        // raised pool on the terrace: thin stone rim around glowing water
+        const PT = G + 0.5; // rim top
+        beginPhase(0.56, 0.63, "rise");
+        block(M.travertine, -12.6, -2, G + 0.06, PT, 1.2, 1.4, 1); // back rim
+        block(M.travertine, -12.6, -2, G + 0.06, PT, 4.6, 4.8, 1); // front rim
+        block(M.travertine, -12.6, -12.4, G + 0.06, PT, 1.4, 4.6, 1);
+        block(M.travertine, -2.2, -2, G + 0.06, PT, 1.4, 4.6, 1);
+        const pool = block(M.poolWater, -12.4, -2.2, G + 0.06, PT - 0.06, 1.4, 4.6, 2, false);
+        pool.receiveShadow = false;
+        endPhase();
+
+        // teak jetty with lamps
+        beginPhase(0.58, 0.67, "rise");
+        block(M.deck, 4.8, 7.2, 0.32, 0.45, 6.2, 18, 1.5);
+        for (let z = 7.5; z <= 17.5; z += 2.5)
+          for (const x of [4.95, 7.05])
+            block(M.dark, x - 0.08, x + 0.08, -0.6, 0.32, z - 0.08, z + 0.08, 1);
+        for (const z of [9, 13, 17.4])
+          for (const x of [4.95, 7.05]) {
+            block(M.dark, x - 0.05, x + 0.05, 0.45, 1.25, z - 0.05, z + 0.05, 1, false);
+            block(M.lamp, x - 0.07, x + 0.07, 1.25, 1.33, z - 0.07, z + 0.07, 1, false);
+          }
+        endPhase();
+
+        // ---------- the villa ----------
+        const GF = G + 0.06; // finished floor
+        const S1 = GF + 3.5; // first-floor slab underside
+        const FF = S1 + 0.38;
+        const RF = FF + 3.2; // roof slab underside
+        /** Floor-to-ceiling glazing facing +z (or -x/+x) with thin dark mullions and a lit room behind. */
+        const glazing = (
+          axis: "z" | "x",
+          a0: number,
+          a1: number,
+          y0: number,
+          y1: number,
+          at: number,
+          dir: 1 | -1,
+          bay = 2.4,
+        ) => {
+          const len = a1 - a0;
+          const n = Math.max(1, Math.round(len / bay));
+          const pane = new THREE.PlaneGeometry(len, y1 - y0);
+          const room = new THREE.PlaneGeometry(len, y1 - y0);
+          geos.push(pane, room);
+          const g = new THREE.Mesh(pane, M.glass);
+          const r = new THREE.Mesh(room, roomMat);
+          const depth = 3.2;
+          if (axis === "z") {
+            g.position.set((a0 + a1) / 2, (y0 + y1) / 2, at);
+            r.position.set((a0 + a1) / 2, (y0 + y1) / 2, at - dir * depth);
+            if (dir < 0) {
+              g.rotation.y = Math.PI;
+              r.rotation.y = Math.PI;
+            }
+          } else {
+            g.position.set(at, (y0 + y1) / 2, (a0 + a1) / 2);
+            r.position.set(at - dir * depth, (y0 + y1) / 2, (a0 + a1) / 2);
+            g.rotation.y = r.rotation.y = (dir * Math.PI) / 2;
+          }
+          scene.add(g, r);
+          track(r, y1 - y0);
+          track(g, y1 - y0);
+          for (let i = 0; i <= n; i++) {
+            const a = a0 + (len * i) / n;
+            if (axis === "z") block(M.dark, a - 0.04, a + 0.04, y0, y1, at - 0.06, at + 0.06, 1);
+            else block(M.dark, at - 0.06, at + 0.06, y0, y1, a - 0.04, a + 0.04, 1);
+          }
+          // furniture silhouettes and a pendant per bay, between the glass and the lit wall
+          for (let i = 0; i < n; i++) {
+            const a = a0 + (len * (i + 0.5)) / n;
+            const off = dir * (depth * 0.55);
+            const place = (m: T.Mesh) => {
+              if (axis === "z") m.position.set(a, m.position.y, at - off);
+              else m.position.set(at - off, m.position.y, a);
+              scene.add(m);
+              track(m, 0.5);
+            };
+            if (i % 2 === 0) {
+              const s = new THREE.Mesh(boxGeo(1.8, 0.45, 0.8), M.sofa);
+              s.position.y = y0 + 0.22;
+              if (axis === "x") s.rotation.y = Math.PI / 2;
+              place(s);
+            } else {
+              const t = new THREE.Mesh(boxGeo(1.2, 0.06, 0.7), M.oak);
+              t.position.y = y0 + 0.74;
+              if (axis === "x") t.rotation.y = Math.PI / 2;
+              place(t);
+            }
+            const pend = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.18, 16), M.lamp);
+            geos.push(pend.geometry);
+            pend.position.y = y1 - 0.7;
+            place(pend);
+          }
+        };
+
+        // Brick feature wall (left), built course by course from the hero brick: the story's
+        // opening shot is one brick, which multiplies into this wall. Running bond, two
+        // bricks deep, one instanced draw.
+        const WALL = { x0: -10.1, x1: -9.4, z0: -10, z1: 0.4, y0: GF, y1: RF + 0.35 };
+        const BL = 0.69, // brick length, height and width (a brick scaled up 3x)
+          BH = 0.225,
+          BW = 0.33,
+          MORTAR = 0.018;
+        const rows = Math.floor((WALL.y1 - WALL.y0) / BH);
+        type Brick = {
+          pos: T.Vector3;
+          scl: T.Vector3;
+          src: T.Vector3;
+          rot: T.Quaternion;
+          a: number;
+          b: number;
+        };
+        const bricks: Brick[] = [];
+        for (let r = 0; r < rows; r++) {
+          const y = WALL.y0 + (r + 0.5) * BH;
+          for (let z = WALL.z0 - (r % 2 ? BL / 2 : 0); z < WALL.z1; z += BL) {
+            const za = Math.max(z, WALL.z0),
+              zb = Math.min(z + BL, WALL.z1);
+            if (zb - za < 0.15) continue;
+            for (const x of [WALL.x0 + BW / 2 + 0.01, WALL.x1 - BW / 2 - 0.01])
+              bricks.push({
+                pos: new THREE.Vector3(x, y, (za + zb) / 2),
+                scl: new THREE.Vector3(BW - MORTAR, BH - MORTAR, zb - za - MORTAR),
+                src: new THREE.Vector3(),
+                rot: new THREE.Quaternion(),
+                a: 0,
+                b: 0,
+              });
+          }
+        }
+        const brickMat = std({ color: 0xffffff, roughness: 0.88 });
+        // bevelled edges catch highlights like real fired clay (unit box, scaled per brick)
+        const brickGeo = new RoundedBoxGeometry(1, 1, 1, 2, 0.12);
+        geos.push(brickGeo);
+        const wall = new THREE.InstancedMesh(brickGeo, brickMat, bricks.length);
+        wall.castShadow = wall.receiveShadow = true;
+        // the hero brick floats in front of the wall's foot, under a spotlight
+        const HERO = new THREE.Vector3(-6, 2.3, 6);
+        const bc = new THREE.Color();
+        bricks.forEach((k, i) => {
+          const row = Math.round((k.pos.y - WALL.y0) / BH - 0.5);
+          // courses climb from bottom to top between story 0.09 and 0.27
+          k.a = 0.09 + 0.18 * (row / rows) + rnd() * 0.012;
+          k.b = k.a + 0.028;
+          k.src
+            .copy(HERO)
+            .add(new THREE.Vector3((rnd() - 0.5) * 3, rnd() * 2.5, (rnd() - 0.5) * 3));
+          k.rot.setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6));
+          // fired clay: every brick a slightly different terracotta
+          bc.setHSL(0.035 + rnd() * 0.025, 0.55 + rnd() * 0.15, 0.3 + rnd() * 0.12);
+          wall.setColorAt(i, bc);
+        });
+        // the first brick is the hero brick itself, landing: no flight of its own
+        const b0 = bricks[0]!;
+        b0.src.copy(b0.pos);
+        b0.a = 0.094;
+        b0.b = 0.096;
+        // matrices are animated from story progress, so bounds computed up front are wrong
+        wall.frustumCulled = false;
+        scene.add(wall);
+        const heroMat = std({ color: 0xb25a34, roughness: 0.8 });
+        const heroBrick = new THREE.Mesh(new RoundedBoxGeometry(BW, BH, BL, 3, 0.03), heroMat);
+        geos.push(heroBrick.geometry);
+        heroBrick.castShadow = true;
+        scene.add(heroBrick);
+
+        // ground floor: glass living pavilion, timber-clad box (right), back wall
+        beginPhase(0.25, 0.36, "rise");
+        glazing("z", -9.4, 4, GF, S1, 0, 1);
+        block(M.wood, 4, 9.5, GF, S1, -10, 0, 1.2);
+        block(M.plaster, -9.4, 9.5, GF, S1, -10.2, -9.8, 2); // back wall
+        endPhase();
+
+        // first-floor slab: long white cantilever with an LED line under its front edge
+        beginPhase(0.35, 0.41, "drop");
+        block(M.plaster, -13, 12.5, S1, FF, -11, 2.6, 2);
+        block(M.led, -12.9, 12.4, S1 - 0.03, S1, 2.48, 2.56, 1, false);
+        endPhase();
+
+        // first floor: offset glass box with timber fins, shifted right over the terrace
+        beginPhase(0.4, 0.5, "rise");
+        block(M.wood, -9.4, -5, FF, RF, -9, 1.2, 1.2);
+        glazing("z", -5, 11.5, FF, RF, 1.2, 1, 2.1);
+        block(M.plaster, -5, 11.5, FF, RF, -9.2, -8.8, 2);
+        glazing("x", -8.8, 1.2, FF, RF, 11.5, 1); // glass right end, toward the jetty
+        for (let x = -4.6; x <= 11.2; x += 0.55)
+          block(M.wood, x - 0.05, x + 0.05, FF, RF, 1.35, 1.65, 1);
+        endPhase();
+
+        // roof: thin white plate overhanging all round, LED line on its edge
+        beginPhase(0.49, 0.55, "drop");
+        block(M.plaster, -10, 13.6, RF, RF + 0.35, -10.5, 3, 2);
+        block(M.led, -9.9, 13.5, RF - 0.03, RF, 2.88, 2.96, 1, false);
+        block(M.led, 13.48, 13.56, RF - 0.03, RF, -10.4, 2.9, 1, false);
+        endPhase();
+
+        // a step from the terrace coping down to the jetty, and a low planter wall
+        beginPhase(0.55, 0.6, "rise");
+        block(M.travertine, 4.6, 7.4, 0.32, 0.53, 6.3, 6.75, 1);
+        block(M.stone, 9, 13, G, G + 0.5, 3.6, 4.4, 1.2);
+        block(M.hedge, 9.1, 12.9, G + 0.5, G + 0.95, 3.7, 4.3, 1, true);
+        endPhase();
+
+        // path lights along the terrace edge
+        beginPhase(0.62, 0.7, "rise");
+        const bollards: [number, number][] = [];
+        for (let x = -13; x <= 12; x += 3.2) bollards.push([x, 5.25]);
+        for (const [x, z] of bollards) {
+          block(M.dark, x - 0.07, x + 0.07, G, G + 0.55, z - 0.07, z + 0.07, 1, false);
+          block(M.lamp, x - 0.075, x + 0.075, G + 0.47, G + 0.53, z - 0.075, z + 0.075, 1, false);
+        }
+        endPhase();
+
+        // ---------- trees: sculpted canopies lit from below, plus a line of cypresses ----------
+        const foliage = std({ color: 0x243a1f, roughness: 0.9 });
+        // uplighting: warm glow on the underside of each canopy, fading upward
+        foliage.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying float vH;")
+            .replace(
+              "#include <begin_vertex>",
+              "#include <begin_vertex>\nvH = (modelMatrix * vec4(position, 1.0)).y;",
+            );
+          sh.fragmentShader = sh.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying float vH;")
+            .replace(
+              "#include <emissivemap_fragment>",
+              "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.38) * 0.2 * (1.0 - smoothstep(1.5, 6.5, vH));",
+            );
+        };
+        const trunkMat = std({ color: 0x2b2018, roughness: 1 });
+        const blob = (r: number) => {
+          const g = new THREE.IcosahedronGeometry(r, 2);
+          const p = g.attributes["position"] as T.BufferAttribute;
+          for (let i = 0; i < p.count; i++) {
+            const k = 0.82 + rnd() * 0.32;
+            p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k);
+          }
+          g.computeVertexNormals();
+          geos.push(g);
+          return g;
+        };
+        const tree = (x: number, z: number, s = 1) => {
+          const t = new THREE.Group();
+          const trunkG = new THREE.CylinderGeometry(0.12 * s, 0.2 * s, 3.2 * s, 8);
+          geos.push(trunkG);
+          const trunk = new THREE.Mesh(trunkG, trunkMat);
+          trunk.position.y = 1.6 * s;
+          trunk.castShadow = true;
+          t.add(trunk);
+          for (let i = 0; i < 6; i++) {
+            const m = new THREE.Mesh(blob((1.1 + rnd() * 0.8) * s), foliage);
+            const a = rnd() * Math.PI * 2,
+              rr = rnd() * 1.4 * s;
+            m.position.set(Math.cos(a) * rr, (3.4 + rnd() * 1.6) * s, Math.sin(a) * rr);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            t.add(m);
+          }
+          t.position.set(x, G, z);
+          scene.add(t);
+          track(t, 1);
+          // the uplight itself: a small glowing disc at the trunk
+          block(M.lamp, x - 0.12, x + 0.12, G, G + 0.05, z + 0.4, z + 0.64, 1, false);
+        };
+        beginPhase(0.66, 0.82, "grow");
+        tree(-17, 2, 1.15);
+        tree(-22, -6, 1.3);
+        tree(17.5, -3.5, 1.05);
+        tree(20, -8, 1.25);
+        tree(-15, -16, 1.4);
+        tree(9, -17, 1.5);
+        tree(-3, -19, 1.2);
+        tree(26, 3, 1);
+        tree(-28, 1, 1.1);
+        endPhase();
+        const cypress = (x: number, z: number) => {
+          const g = new THREE.CapsuleGeometry(0.55, 4.2, 4, 10);
+          geos.push(g);
+          const m = new THREE.Mesh(g, foliage);
+          m.position.set(x, G + 2.7, z);
+          m.castShadow = true;
+          scene.add(m);
+          track(m, 5.3);
+        };
+        beginPhase(0.68, 0.8, "rise");
+        for (let z = -9; z <= 3; z += 2.4) cypress(-25.5, z);
+        for (let z = -9; z <= 3; z += 2.4) cypress(23.5, z);
+        endPhase();
+        // hedges framing the lawn
+        beginPhase(0.64, 0.72, "rise");
+        block(M.hedge, -24, -15, G, G + 1.1, -0.6, 0.6, 1);
+        block(M.hedge, 15, 22, G, G + 1.1, -0.6, 0.6, 1);
+        endPhase();
+
+        // ---------- far shore: hills and distant city lights ----------
+        const hillGeo = new THREE.PlaneGeometry(900, 60, 120, 6);
+        const hp = hillGeo.attributes["position"] as T.BufferAttribute;
+        for (let i = 0; i < hp.count; i++) {
+          const x = hp.getX(i),
+            y = hp.getY(i);
+          const top =
+            8 + 9 * Math.sin(x * 0.018) + 5 * Math.sin(x * 0.051 + 1.3) + 2 * Math.sin(x * 0.13);
+          hp.setY(i, y > 0 ? top : y);
+        }
+        hillGeo.computeVertexNormals();
+        geos.push(hillGeo);
+        const hills = new THREE.Mesh(hillGeo, M.hill);
+        hills.position.set(0, 0, -170);
+        scene.add(hills);
+        const behind = hills.clone();
+        behind.position.set(0, 0, 260);
+        behind.rotation.y = Math.PI;
+        scene.add(behind);
+        // city lights scattered along both far shores (one instanced draw)
+        const dotGeo = new THREE.PlaneGeometry(0.5, 0.5);
+        geos.push(dotGeo);
+        const N = mobile ? 500 : 1100;
+        const dots = new THREE.InstancedMesh(dotGeo, M.city, N);
+        const dm = new THREE.Matrix4();
+        const dc = new THREE.Color();
+        const dPos = new THREE.Vector3(),
+          dScl = new THREE.Vector3();
+        const faceIn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+        const faceOut = new THREE.Quaternion();
+        for (let i = 0; i < N; i++) {
+          const far = i < N * 0.65; // far shore ahead; the rest on the shore behind the camera
+          dPos.set(
+            (rnd() - 0.5) * 520,
+            0.6 + Math.pow(rnd(), 2.5) * (far ? 10 : 6),
+            far ? -160 + rnd() * 8 : 252 - rnd() * 8,
+          );
+          dScl.set(1 + rnd(), 1 + rnd(), 1);
+          dm.compose(dPos, far ? faceOut : faceIn, dScl);
+          dots.setMatrixAt(i, dm);
+          dc.setHSL(0.08 + rnd() * 0.05, 0.6, 0.55 + rnd() * 0.35).multiplyScalar(
+            1.5 + rnd() * 2.5,
+          );
+          dots.setColorAt(i, rnd() < 0.12 ? dc.setRGB(2, 2.3, 2.8) : dc);
+        }
+        scene.add(dots);
+
+        // ---------- light ----------
+        const moon = new THREE.DirectionalLight(0x9fb6ff, 0.9);
+        moon.position.set(-40, 60, 30);
+        moon.target.position.set(0, 0, -3);
+        moon.castShadow = !lowPower;
+        moon.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+        Object.assign(moon.shadow.camera, {
+          left: -32,
+          right: 32,
+          top: 26,
+          bottom: -26,
+          near: 10,
+          far: 160,
+        });
+        moon.shadow.bias = -0.0004;
+        moon.shadow.normalBias = 0.03;
+        scene.add(moon, moon.target);
+        scene.add(new THREE.HemisphereLight(0x2a3d5c, 0x0b0d10, 0.35));
+        // the villa's own lights switch on near the end of the story
+        const villaLights: [T.Light, number][] = [];
+        const warm = (x: number, y: number, z: number, i: number, d = 14) => {
+          const l = new THREE.PointLight(0xffb873, i, d, 1.8);
+          l.position.set(x, y, z);
+          scene.add(l);
+          villaLights.push([l, i]);
+          return l;
+        };
+        // story lighting: a tight warm spot on the hero brick, then a soft "work light" on
+        // the rising building (no shadows, so they cost little)
+        const heroSpot = new THREE.SpotLight(0xffd3a1, 5, 0, 0.14, 0.75, 0);
+        heroSpot.position.set(-11, 9, 9); // from the side, so the brick shows its form
+        heroSpot.target.position.copy(HERO);
+        const workLight = new THREE.SpotLight(0xffe2c2, 0, 0, 0.55, 0.8, 0);
+        workLight.position.set(8, 20, 26);
+        workLight.target.position.set(-2, 3, -4);
+        scene.add(heroSpot, heroSpot.target, workLight, workLight.target);
+        warm(-3, GF + 2.6, -1.4, 26); // living pavilion spill onto the terrace
+        warm(5, FF + 2.4, -0.6, 20); // upstairs
+        warm(6, 1.6, 15, 6, 9); // jetty end
+        warm(-17, G + 1.4, 2.4, 7, 8); // tree uplights spill
+        warm(17.5, G + 1.4, -3.1, 7, 8);
+        const poolLight = new THREE.PointLight(0x3fd4ff, 9, 10, 1.6);
+        poolLight.position.set(-7.3, G + 0.9, 3);
+        scene.add(poolLight);
+
+        // ---------- night sky HDRI: background, reflections, moonlit ambience ----------
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        let envRT: T.WebGLRenderTarget | null = null;
+        let skyTex: T.DataTexture | null = null;
+        new RGBELoader()
+          .loadAsync("/textures/night_1k.hdr")
+          .then((hdr) => {
+            if (disposed) return void hdr.dispose();
+            hdr.mapping = THREE.EquirectangularReflectionMapping;
+            skyTex = hdr;
+            envRT = pmrem.fromEquirectangular(hdr);
+            scene.environment = envRT.texture;
+            scene.environmentIntensity = 0.4;
+            scene.background = hdr;
+            scene.backgroundIntensity = 0.32; // deep night: keep the sky dark so the lights carry the image
+            if (reduced) render();
+          })
+          .catch(() => {}); // keep the plain night colour
+
+        // ---------- photo-scanned PBR textures (Poly Haven, CC0) ----------
+        const realTex: T.Texture[] = [];
+        const loader = new THREE.TextureLoader();
+        const load = (url: string, srgb: boolean) =>
+          loader.loadAsync(url).then((t) => {
+            if (disposed) {
+              t.dispose();
+              throw new Error("disposed");
+            }
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            realTex.push(t);
+            return t;
+          });
+        // [file prefix, material, normal strength, linear colour multiplier]
+        // multipliers bring each scan to the intended finish (the plaster scan is ~3x darker
+        // and yellower than crisp white render; the paver scan becomes warm travertine)
+        const PBR: [string, keyof typeof M, number, [number, number, number]][] = [
+          ["plaster", "plaster", 0.5, [3.2, 3.25, 3.4]],
+          ["stone", "stone", 1.1, [1, 1, 1]],
+          ["wood", "wood", 0.8, [1.15, 1, 0.9]],
+          ["deck", "deck", 0.8, [1, 1, 1]],
+          ["paver", "travertine", 0.7, [3.1, 2.75, 2.3]],
+          ["grass", "lawn", 0.8, [0.22, 0.42, 0.2]],
+        ];
+        for (const [name, key, ns, tint] of PBR)
+          Promise.all([
+            load(`/textures/${name}_diff.webp`, true),
+            load(`/textures/${name}_nor.webp`, false),
+            load(`/textures/${name}_rough.webp`, false),
+          ])
+            .then(([map, normalMap, roughnessMap]) => {
+              const m = M[key] as T.MeshStandardMaterial;
+              m.map = map;
+              m.normalMap = normalMap;
+              m.normalScale.set(ns, ns);
+              m.roughnessMap = roughnessMap;
+              m.roughness = 1;
+              m.color.setRGB(...tint);
+              // the plaster scan's fine grain doubles as fired-clay texture on the bricks
+              if (name === "plaster")
+                for (const b of [brickMat, heroMat]) {
+                  b.normalMap = normalMap;
+                  b.normalScale.set(1.4, 1.4);
+                  b.needsUpdate = true;
+                }
+              m.needsUpdate = true;
+              if (reduced) render();
+            })
+            .catch(() => {}); // offline: plain colours remain
+
+        // ---------- post-processing ----------
+        let composer: InstanceType<typeof EffectComposer> | null = null;
+        let bloom: InstanceType<typeof UnrealBloomPass> | null = null;
+        let aoPass: InstanceType<typeof GTAOPass> | null = null;
+        if (!lowPower) {
+          composer = new EffectComposer(renderer);
+          composer.addPass(new RenderPass(scene, camera));
+          if (!mobile) {
+            // soft contact shadow where walls meet slabs, under eaves, around furniture
+            const ao = new GTAOPass(scene, camera, s0.w, s0.h);
+            ao.updateGtaoMaterial({
+              radius: 0.6,
+              distanceExponent: 1.6,
+              thickness: 1,
+              scale: 1,
+              samples: 8,
+            });
+            ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2 });
+            ao.blendIntensity = 0.8;
+            composer.addPass(ao);
+            aoPass = ao;
+          }
+          bloom = new UnrealBloomPass(new THREE.Vector2(s0.w, s0.h), 0.75, 0.55, 0.82);
+          composer.addPass(bloom);
+          composer.addPass(new OutputPass());
+        }
+
+        // ---------- camera path ----------
+        const posCurve = new THREE.CatmullRomCurve3(
+          PATH.map((k) => new THREE.Vector3(...k.pos)),
+          false,
+          "centripetal",
+        );
+        const lookCurve = new THREE.CatmullRomCurve3(
+          PATH.map((k) => new THREE.Vector3(...k.look)),
+          false,
+          "centripetal",
+        );
+        const camPos = new THREE.Vector3(),
+          look = new THREE.Vector3(),
+          right = new THREE.Vector3();
+
+        let target = 0,
+          p = 0,
+          mx = 0,
+          my = 0,
+          tmx = 0,
+          tmy = 0;
+        let lastActivity = performance.now();
+        const readScroll = () => {
+          lastActivity = performance.now();
+          const max = document.documentElement.scrollHeight - window.innerHeight;
+          // the homepage hero photo covers the scene at first: the story starts as it fades
+          const start = Math.min(
+            max * 0.5,
+            (document.getElementById("portal")?.offsetHeight ?? 0) * 0.45,
+          );
+          target = max > start ? clamp01((window.scrollY - start) / (max - start)) : 0;
+        };
+        readScroll();
+        p = target;
+
+        // ---------- build animation, driven by story progress q ----------
+        const ease = (x: number) => 1 - Math.pow(1 - x, 3);
+        const win = (q: number, a: number, b: number) => clamp01((q - a) / (b - a));
+        const bm = new THREE.Matrix4(),
+          bp = new THREE.Vector3(),
+          bs = new THREE.Vector3(),
+          bq = new THREE.Quaternion(),
+          ident = new THREE.Quaternion(),
+          zero = new THREE.Matrix4().makeScale(0, 0, 0);
+        let lastQ = -1;
+        const build = (q: number, t: number) => {
+          // the hero brick: floats and turns slowly, then flies into the wall's first course
+          const fly = ease(win(q, 0.06, 0.095));
+          heroBrick.visible = fly < 1;
+          if (heroBrick.visible) {
+            const first = bricks[0]!.pos;
+            heroBrick.position.lerpVectors(HERO, first, fly);
+            heroBrick.position.y +=
+              Math.sin(t * 0.9) * 0.06 * (1 - fly) + Math.sin(fly * Math.PI) * 0.8;
+            heroBrick.rotation.set(0.25 * (1 - fly), t * 0.35 * (1 - fly), 0.12 * (1 - fly));
+          }
+          heroSpot.intensity = 5 * (1 - win(q, 0.08, 0.2));
+          workLight.intensity = 1.6 * win(q, 0.05, 0.15) * (1 - win(q, 0.55, 0.68));
+
+          if (Math.abs(q - lastQ) < 1e-5) return; // nothing else moves while scroll is still
+          lastQ = q;
+
+          // bricks: each flies from around the hero brick into its slot, course by course
+          let dirty = false;
+          for (let i = 0; i < bricks.length; i++) {
+            const k = bricks[i]!;
+            const s = ease(win(q, k.a, k.b));
+            if (s <= 0) bm.copy(zero);
+            else if (s >= 1) bm.compose(k.pos, ident, k.scl);
+            else {
+              bp.lerpVectors(k.src, k.pos, s);
+              bp.y += Math.sin(s * Math.PI) * 1.2;
+              bq.slerpQuaternions(k.rot, ident, s);
+              bs.copy(k.scl).multiplyScalar(0.5 + 0.5 * s);
+              bm.compose(bp, bq, bs);
+            }
+            wall.setMatrixAt(i, bm);
+            dirty = true;
+          }
+          if (dirty) wall.instanceMatrix.needsUpdate = true;
+
+          // the rest of the villa: rise, drop or grow into place
+          for (const it of pieces) {
+            const s = ease(win(q, it.a, it.b));
+            const o = it.o;
+            o.visible = s > 0.001;
+            if (!o.visible) continue;
+            if (it.kind === "rise") {
+              o.scale.y = s;
+              o.position.y = it.y - (it.h * (1 - s)) / 2;
+            } else if (it.kind === "drop") {
+              o.position.y = it.y + (1 - s) * 9;
+            } else o.scale.setScalar(s);
+          }
+
+          // lights on: LED lines first, then the rooms, garden and jetty, then the pool
+          const led = win(q, 0.52, 0.6),
+            on = win(q, 0.55, 0.68),
+            poolOn = win(q, 0.6, 0.66);
+          M.led.emissiveIntensity = 5 * led;
+          M.lamp.emissiveIntensity = 7 * on;
+          roomMat.color.setScalar(0.03 + 1.57 * on);
+          M.poolWater.emissiveIntensity = 1.1 * poolOn;
+          for (const [l, i] of villaLights) l.intensity = i * on;
+          poolLight.intensity = 9 * poolOn;
+        };
+
+        const clock = new THREE.Clock();
+        const render = () => {
+          const t = reduced ? 0 : clock.getElapsedTime();
+          p += (target - p) * (reduced ? 1 : 0.06);
+          mx += (tmx - mx) * (reduced ? 0 : 0.04);
+          my += (tmy - my) * (reduced ? 0 : 0.04);
+          lakeTime.value = t;
+          build(p, t);
+
+          // ease in and out of each keyframe so the camera "holds" at every shot
+          const seg = p * (PATH.length - 1);
+          const i = Math.min(PATH.length - 2, Math.floor(seg));
+          const f = seg - i;
+          const u = (i + f * f * (3 - 2 * f)) / (PATH.length - 1);
+          posCurve.getPoint(u, camPos);
+          lookCurve.getPoint(u, look);
+          // portrait screens see less width: pull back so the villa still fits
+          if (camera.aspect < 1)
+            camPos
+              .sub(look)
+              .multiplyScalar(Math.min(2.2, 1 / camera.aspect) * 0.95)
+              .add(look);
+          right.subVectors(camPos, look).cross(camera.up).normalize();
+          camPos.addScaledVector(right, mx * 1.6 + Math.sin(t * 0.11) * 0.5);
+          camPos.y = Math.max(0.9, camPos.y - my * 0.8 + Math.sin(t * 0.15) * 0.15);
+          camera.position.copy(camPos);
+          camera.lookAt(look);
+
+          // wide screens: hold the villa right of centre while the hero text is up
+          const { w, h } = size();
+          const shift = w >= 1024 ? 0.14 * (1 - clamp01(p / 0.08)) : 0;
+          if (shift > 0.001) camera.setViewOffset(w, h, -w * shift, 0, w, h);
+          else if (camera.view?.enabled) camera.clearViewOffset();
+
+          if (composer) composer.render();
+          else renderer.render(scene, camera);
+        };
+
+        // drop to 30 fps (15 on phones) once scroll and pointer have settled
+        const IDLE_AFTER = 2500,
+          IDLE_FRAME = mobile ? 1000 / 15 : 1000 / 30;
+        let raf = 0,
+          lastFrame = 0;
+        // Adaptive quality: while the camera is moving, sample frame times (after a warm-up for
+        // shader compiles). A GPU that can't hold ~45 fps first loses ambient occlusion, then
+        // drops to 1x pixels. Reflections and bloom, the look itself, always stay.
+        const samples: number[] = [];
+        let warmup = 30,
+          step = 0;
+        const adapt = (dt: number) => {
+          if (step > 1 || dt > 200) return; // done, or the tab was in the background
+          if (warmup > 0) return void warmup--;
+          samples.push(dt);
+          if (samples.length < 90) return;
+          const median = samples.sort((a, b) => a - b)[45]!;
+          samples.length = 0;
+          if (median < 22) return void (step = 2); // fast enough: stop measuring
+          if (step === 0 && aoPass) aoPass.enabled = false;
+          else {
+            renderer.setPixelRatio(1);
+            const { w, h } = size();
+            renderer.setSize(w, h);
+            composer?.setSize(w, h);
+            step = 1;
+          }
+          step++;
+          warmup = 20;
+        };
+        const loop = (now: number) => {
+          raf = requestAnimationFrame(loop);
+          if (document.hidden) return;
+          const settled =
+            Math.abs(target - p) < 1e-4 &&
+            Math.abs(tmx - mx) < 1e-3 &&
+            Math.abs(tmy - my) < 1e-3 &&
+            now - lastActivity > IDLE_AFTER;
+          if (settled && now - lastFrame < IDLE_FRAME) return;
+          if (!settled && lastFrame) adapt(now - lastFrame);
+          lastFrame = now;
+          render();
+        };
+        const onScroll = () => {
+          readScroll();
+          if (reduced) render();
+        };
+        const onMove = (e: PointerEvent) => {
+          lastActivity = performance.now();
+          tmx = e.clientX / window.innerWidth - 0.5;
+          tmy = e.clientY / window.innerHeight - 0.5;
+        };
+        const onResize = () => {
+          const { w, h } = size();
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+          composer?.setSize(w, h);
+          lake
+            .getRenderTarget()
+            .setSize(
+              Math.round(w * rs * renderer.getPixelRatio()),
+              Math.round(h * rs * renderer.getPixelRatio()),
+            );
+          readScroll();
+          if (reduced) render();
+        };
+        window.addEventListener("scroll", onScroll, { passive: true });
+        window.addEventListener("pointermove", onMove, { passive: true });
+        window.addEventListener("resize", onResize);
+        // page height changes as sections and images load
+        const ro = new ResizeObserver(() => readScroll());
+        ro.observe(document.body);
+
+        render();
+        requestAnimationFrame(() => (renderer.domElement.style.opacity = "1"));
+        if (!reduced) raf = requestAnimationFrame(loop);
+
+        cleanup = () => {
+          cancelAnimationFrame(raf);
+          ro.disconnect();
+          window.removeEventListener("scroll", onScroll);
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("resize", onResize);
+          geos.forEach((g) => g.dispose());
+          scene.traverse((o) => (o as T.Mesh).geometry?.dispose());
+          Object.values(M).forEach((m) => m.dispose());
+          [foliage, trunkMat, roomMat, brickMat, heroMat].forEach((m) => m.dispose());
+          wall.dispose();
+          roomTex.dispose();
+          realTex.forEach((t) => t.dispose());
+          lake.dispose();
+          dots.dispose();
+          skyTex?.dispose();
+          envRT?.dispose();
+          pmrem.dispose();
+          composer?.passes.forEach((pass) => pass.dispose());
+          composer?.dispose();
+          renderer.dispose();
+          renderer.domElement.remove();
+        };
+      },
+    );
+
+    return () => {
+      disposed = true;
+      cleanup();
+    };
+  }, [reduced]);
+
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
+      <div ref={host} className="absolute inset-0" />
+      <div className="scene-vignette absolute inset-0" />
+    </div>
+  );
+}

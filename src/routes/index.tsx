@@ -20,7 +20,8 @@ import "lenis/dist/lenis.css";
 import { useReducedMotion } from "@/lib/motion";
 import { track } from "@/lib/track";
 
-const Scene3D = lazy(() => import("@/components/Scene3D"));
+// finished luxury villa on a lake at night; the build-stage scene lives on in the client portal
+const LuxuryScene = lazy(() => import("@/components/LuxuryScene"));
 
 const localBusiness = (telephone: string) => ({
   "@context": "https://schema.org",
@@ -109,7 +110,7 @@ function HomePage() {
     <div className="relative overflow-x-clip bg-background text-foreground">
       {mounted && (
         <Suspense fallback={null}>
-          <Scene3D reduced={reduced} />
+          <LuxuryScene reduced={reduced} />
         </Suspense>
       )}
       <div
