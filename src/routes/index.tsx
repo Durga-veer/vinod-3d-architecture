@@ -136,6 +136,10 @@ function HomePage() {
         <EstimateSection reduced={reduced} />
         <Interlude {...interludes.landscaping} />
         <Interlude {...interludes.handover} />
+        <Interlude {...interludes.inside} />
+        {/* scroll room for the 3D walk to the study desk and the zoom into the laptop,
+            which hands over to the contact form as it enters */}
+        <div aria-hidden className="h-[130svh]" />
         <Contact reduced={reduced} />
       </main>
       <Footer />

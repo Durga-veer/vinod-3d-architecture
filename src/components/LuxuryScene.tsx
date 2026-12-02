@@ -25,6 +25,7 @@ const PATH: { pos: [number, number, number]; look: [number, number, number] }[] 
 ];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 let seed = 11;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -324,7 +325,11 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const S1 = GF + 3.5; // first-floor slab underside
         const FF = S1 + 0.38;
         const RF = FF + 3.2; // roof slab underside
-        /** Floor-to-ceiling glazing facing +z (or -x/+x) with thin dark mullions and a lit room behind. */
+        /**
+         * Floor-to-ceiling glazing facing +z (or -x/+x) with thin dark mullions. By default a
+         * lit "room" plane and furniture silhouettes sit behind it (rooms the camera never
+         * enters); `room: false` leaves the glass clear for a modelled interior.
+         */
         const glazing = (
           axis: "z" | "x",
           a0: number,
@@ -334,14 +339,16 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           at: number,
           dir: 1 | -1,
           bay = 2.4,
+          room = true,
         ) => {
           const len = a1 - a0;
           const n = Math.max(1, Math.round(len / bay));
           const pane = new THREE.PlaneGeometry(len, y1 - y0);
-          const room = new THREE.PlaneGeometry(len, y1 - y0);
-          geos.push(pane, room);
+          const roomGeo = new THREE.PlaneGeometry(len, y1 - y0);
+          geos.push(pane, roomGeo);
           const g = new THREE.Mesh(pane, M.glass);
-          const r = new THREE.Mesh(room, roomMat);
+          const r = new THREE.Mesh(roomGeo, roomMat);
+          r.visible = room;
           const depth = 3.2;
           if (axis === "z") {
             g.position.set((a0 + a1) / 2, (y0 + y1) / 2, at);
@@ -355,8 +362,11 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             r.position.set(at - dir * depth, (y0 + y1) / 2, (a0 + a1) / 2);
             g.rotation.y = r.rotation.y = (dir * Math.PI) / 2;
           }
-          scene.add(g, r);
-          track(r, y1 - y0);
+          scene.add(g);
+          if (room) {
+            scene.add(r);
+            track(r, y1 - y0);
+          }
           track(g, y1 - y0);
           for (let i = 0; i <= n; i++) {
             const a = a0 + (len * i) / n;
@@ -364,7 +374,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             else block(M.dark, at - 0.06, at + 0.06, y0, y1, a - 0.04, a + 0.04, 1);
           }
           // furniture silhouettes and a pendant per bay, between the glass and the lit wall
-          for (let i = 0; i < n; i++) {
+          for (let i = 0; i < (room ? n : 0); i++) {
             const a = a0 + (len * (i + 0.5)) / n;
             const off = dir * (depth * 0.55);
             const place = (m: T.Mesh) => {
@@ -462,12 +472,338 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         heroBrick.castShadow = true;
         scene.add(heroBrick);
 
-        // ground floor: glass living pavilion, timber-clad box (right), back wall
+        // ground floor: glass living pavilion with a sliding door bay (the camera walks in
+        // through it), timber-clad box (right), back wall with the study window
         beginPhase(0.25, 0.36, "rise");
-        glazing("z", -9.4, 4, GF, S1, 0, 1);
+        const DOOR = { x0: -2.7, x1: -0.47 };
+        glazing("z", -9.4, DOOR.x0, GF, S1, 0, 1, 2.4, false);
+        glazing("z", DOOR.x1, 4, GF, S1, 0, 1, 2.4, false);
+        block(M.dark, DOOR.x0 - 0.04, DOOR.x1 + 0.04, S1 - 0.08, S1, -0.06, 0.06, 1); // door head
         block(M.wood, 4, 9.5, GF, S1, -10, 0, 1.2);
-        block(M.plaster, -9.4, 9.5, GF, S1, -10.2, -9.8, 2); // back wall
+        const WIN = { x0: -3.4, x1: 1.4, y0: GF + 0.9, y1: S1 - 0.5 };
+        block(M.plaster, -9.4, WIN.x0, GF, S1, -10.2, -9.8, 2);
+        block(M.plaster, WIN.x1, 9.5, GF, S1, -10.2, -9.8, 2);
+        block(M.plaster, WIN.x0, WIN.x1, GF, WIN.y0, -10.2, -9.8, 2);
+        block(M.plaster, WIN.x0, WIN.x1, WIN.y1, S1, -10.2, -9.8, 2);
         endPhase();
+        // the sliding door: one glass leaf in a thin black frame, outside the fixed panes
+        const door = new THREE.Group();
+        {
+          const w = DOOR.x1 - DOOR.x0,
+            h = S1 - 0.08 - GF;
+          const leaf = new THREE.Mesh(new THREE.PlaneGeometry(w, h), M.glass);
+          geos.push(leaf.geometry);
+          door.add(leaf);
+          for (const [x0, x1, y0, y1] of [
+            [-w / 2, -w / 2 + 0.06, -h / 2, h / 2],
+            [w / 2 - 0.06, w / 2, -h / 2, h / 2],
+            [-w / 2, w / 2, -h / 2, -h / 2 + 0.06],
+            [-w / 2, w / 2, h / 2 - 0.06, h / 2],
+            [-w / 2 + 0.06, -w / 2 + 0.1, -0.15, 0.15], // pull handle
+          ] as const)
+            block(M.dark, x0, x1, y0, y1, -0.02, 0.02, 1, false, door);
+          door.position.set((DOOR.x0 + DOOR.x1) / 2, GF + h / 2, 0.1);
+          scene.add(door);
+          beginPhase(0.3, 0.36, "rise");
+          track(door, h);
+          endPhase();
+        }
+
+        // ---------- the interior (ground floor), after the sample video's walk-through ----------
+        // entry and living under a timber ceiling with dark beams, a floating stair on the brick
+        // wall, kitchen and dining, a black-framed glass partition, then the study and its laptop
+        const beamMat = std({ color: 0x2a1d14, roughness: 0.7 });
+        const shelfMat = std({ color: 0x1c1a18, roughness: 0.55 });
+        const rugMat = std({ color: 0x8f8678, roughness: 1 });
+        const alu = std({ color: 0xc4c7cb, metalness: 0.85, roughness: 0.32 });
+        const fireMat = std({ color: 0x111111, emissive: 0xff8a3a, emissiveIntensity: 0 });
+        // a desk-lamp shade glows softly; the villa-wide lamp material would flare at this range
+        const lampShade = std({ color: 0xf2e6d2, emissive: 0xffc98a, emissiveIntensity: 1.6 });
+        const leather = std({ color: 0x3b2a1f, roughness: 0.55 });
+        const interiorMats: T.Material[] = [
+          beamMat,
+          shelfMat,
+          rugMat,
+          alu,
+          fireMat,
+          lampShade,
+          leather,
+        ];
+        const rbox = (w: number, h: number, d: number, r = 0.06) => {
+          const g = new RoundedBoxGeometry(w, h, d, 3, r);
+          geos.push(g);
+          return g;
+        };
+        const soft = (geo: T.BufferGeometry, mat: T.Material, x: number, y: number, z: number) => {
+          const m = new THREE.Mesh(geo, mat);
+          m.position.set(x, y, z);
+          m.castShadow = m.receiveShadow = true;
+          scene.add(m);
+          track(m, 0.6);
+          return m;
+        };
+        beginPhase(0.3, 0.37, "rise");
+        // shell: oak floor, timber ceiling, beams, an LED cove along the back wall
+        block(M.deck, -9.4, 4, GF - 0.005, GF + 0.015, -9.8, 0, 1.4, false);
+        block(M.wood, -9.4, 4, S1 - 0.06, S1 - 0.01, -9.8, 0, 1.2, false);
+        for (let x = -8.4; x <= 3.4; x += 1.9)
+          block(beamMat, x - 0.11, x + 0.11, S1 - 0.38, S1 - 0.06, -9.8, 0, 1);
+        block(M.led, -9.3, 3.9, S1 - 0.12, S1 - 0.09, -9.72, -9.64, 1, false);
+        // floating oak stair rising along the brick wall
+        for (let i = 0; i < 14; i++) {
+          const y = GF + 0.25 * (i + 1),
+            z = -0.9 - i * 0.33;
+          block(M.oak, -9.38, -8.3, y - 0.07, y, z - 0.31, z, 1);
+        }
+        // living: rug, sofa facing the lake, coffee table, floor lamp; fireplace on the timber wall
+        block(rugMat, -7.6, -3.6, GF + 0.015, GF + 0.03, -3.4, -0.9, 1, false);
+        soft(rbox(3, 0.42, 0.95), M.sofa, -5.6, GF + 0.21, -3.05);
+        soft(rbox(3, 0.5, 0.22), M.sofa, -5.6, GF + 0.62, -3.5);
+        soft(rbox(0.95, 0.42, 1.6), M.sofa, -7.6, GF + 0.21, -2.2);
+        soft(rbox(1.3, 0.32, 0.7, 0.03), M.oak, -5.4, GF + 0.16, -1.8);
+        block(M.dark, -8.05, -7.97, GF, GF + 1.5, -1.3, -1.22, 1);
+        soft(new THREE.CylinderGeometry(0.18, 0.22, 0.3, 20), M.lamp, -8.01, GF + 1.62, -1.26);
+        block(M.dark, 3.55, 3.99, GF, GF + 2.7, -3.3, -0.7, 1); // fireplace surround
+        block(fireMat, 3.52, 3.56, GF + 0.42, GF + 0.78, -2.7, -1.3, 1, false);
+        soft(rbox(0.85, 0.7, 0.85), M.sofa, 1.9, GF + 0.35, -2.6);
+        soft(rbox(0.85, 0.7, 0.85), M.sofa, 1.9, GF + 0.35, -1.3);
+        // kitchen island with stools and pendants; dining table under a chandelier
+        block(M.dark, -6.4, -3.7, GF, GF + 0.86, -5.2, -4.25, 1);
+        block(M.travertine, -6.5, -3.6, GF + 0.86, GF + 0.92, -5.3, -4.1, 1);
+        for (const x of [-5.9, -5.05, -4.2]) {
+          soft(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 18), M.oak, x, GF + 0.66, -3.75);
+          block(M.dark, x - 0.025, x + 0.025, GF, GF + 0.63, -3.775, -3.725, 1);
+          soft(new THREE.CylinderGeometry(0.12, 0.16, 0.2, 16), M.lamp, x, S1 - 1.15, -4.72);
+        }
+        block(M.oak, 0.2, 3.1, GF + 0.72, GF + 0.77, -5.4, -4.2, 1);
+        block(M.dark, 0.5, 2.8, GF, GF + 0.72, -4.85, -4.75, 1);
+        for (const x of [0.75, 1.65, 2.55])
+          for (const z of [-5.75, -3.85]) soft(rbox(0.5, 0.85, 0.5, 0.05), M.sofa, x, GF + 0.42, z);
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * Math.PI * 2;
+          soft(
+            new THREE.SphereGeometry(0.09, 14, 10),
+            M.lamp,
+            1.65 + Math.cos(a) * 0.45,
+            S1 - 1.05 - (i % 3) * 0.12,
+            -4.8 + Math.sin(a) * 0.3,
+          );
+        }
+        // the study's black-framed glass partition, with an opening the camera passes through
+        const PZ = -6.3;
+        for (const [x0, x1] of [
+          [-9.4, -2.5],
+          [0.1, 4],
+        ] as const) {
+          const pane = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, S1 - 0.38 - GF), M.glass);
+          geos.push(pane.geometry);
+          pane.position.set((x0 + x1) / 2, (GF + S1 - 0.38) / 2, PZ);
+          scene.add(pane);
+          track(pane, S1 - 0.38 - GF);
+          for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / Math.round((x1 - x0) / 1.15))
+            block(M.dark, x - 0.025, x + 0.025, GF, S1 - 0.38, PZ - 0.025, PZ + 0.025, 1);
+          block(M.dark, x0, x1, GF + 2.2, GF + 2.24, PZ - 0.025, PZ + 0.025, 1);
+        }
+        block(M.dark, -2.5, 0.1, S1 - 0.42, S1 - 0.38, PZ - 0.03, PZ + 0.03, 1);
+        // the study: shelves either side of the window, desk, lamp, books
+        const books: [number, number, number, number][] = []; // x, y, z, height
+        for (const [x0, x1] of [
+          [-7.6, -3.75],
+          [1.75, 3.95],
+        ] as const) {
+          // open shelving: thin back and sides, so the books read
+          block(shelfMat, x0, x1, GF, S1 - 0.4, -9.8, -9.74, 1);
+          block(shelfMat, x0, x0 + 0.05, GF, S1 - 0.4, -9.8, -9.36, 1);
+          block(shelfMat, x1 - 0.05, x1, GF, S1 - 0.4, -9.8, -9.36, 1);
+          block(shelfMat, x0, x1, S1 - 0.45, S1 - 0.4, -9.8, -9.36, 1);
+          for (let k = 0; k < 5; k++) {
+            const y = GF + 0.35 + k * 0.62;
+            block(shelfMat, x0, x1, y, y + 0.04, -9.42, -9.36, 1);
+            for (let x = x0 + 0.08; x < x1 - 0.1; x += 0.07 + rnd() * 0.05)
+              if (rnd() > 0.18) books.push([x, y + 0.04, -9.55, 0.28 + rnd() * 0.16]);
+          }
+        }
+        block(M.oak, -2.7, 0.5, GF + 0.74, GF + 0.78, -9.3, -8.55, 1);
+        block(shelfMat, -2.6, -2.52, GF, GF + 0.74, -9.25, -8.6, 1);
+        block(shelfMat, 0.32, 0.4, GF, GF + 0.74, -9.25, -8.6, 1);
+        soft(rbox(0.55, 0.9, 0.55, 0.06), leather, -1.1, GF + 0.45, -9.55); // chair behind the desk
+        soft(new THREE.CylinderGeometry(0.06, 0.09, 0.32, 14), M.dark, 0.05, GF + 0.94, -8.95);
+        soft(new THREE.CylinderGeometry(0.15, 0.2, 0.22, 20), lampShade, 0.05, GF + 1.21, -8.95);
+        for (let k = 0; k < 4; k++)
+          block(shelfMat, -2.4, -1.95, GF + 0.78 + k * 0.045, GF + 0.82 + k * 0.045, -9.1, -8.8, 1);
+        // the window behind the desk, looking out to the uplit garden and the hills
+        const winPane = new THREE.Mesh(
+          new THREE.PlaneGeometry(WIN.x1 - WIN.x0, WIN.y1 - WIN.y0),
+          M.glass,
+        );
+        geos.push(winPane.geometry);
+        winPane.position.set((WIN.x0 + WIN.x1) / 2, (WIN.y0 + WIN.y1) / 2, -10);
+        scene.add(winPane);
+        track(winPane, WIN.y1 - WIN.y0);
+        for (const x of [WIN.x0, (WIN.x0 + WIN.x1) / 2, WIN.x1])
+          block(M.dark, x - 0.03, x + 0.03, WIN.y0, WIN.y1, -10.05, -9.95, 1);
+        block(M.dark, WIN.x0, WIN.x1, WIN.y0 - 0.03, WIN.y0 + 0.03, -10.05, -9.9, 1);
+        // a framed abstract on the timber wall by the dining table
+        const artTex = (() => {
+          const c = document.createElement("canvas");
+          c.width = 256;
+          c.height = 320;
+          const g = c.getContext("2d")!;
+          g.fillStyle = "#efe8dc";
+          g.fillRect(0, 0, 256, 320);
+          g.fillStyle = "#b25a34";
+          g.beginPath();
+          g.arc(110, 140, 70, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = "#1f2a33";
+          g.fillRect(140, 60, 70, 200);
+          g.fillStyle = "#c89d66";
+          g.fillRect(40, 230, 150, 18);
+          const t = new THREE.CanvasTexture(c);
+          t.colorSpace = THREE.SRGBColorSpace;
+          return t;
+        })();
+        const artMat = std({ map: artTex, roughness: 0.9 });
+        interiorMats.push(artMat);
+        const art = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), artMat);
+        geos.push(art.geometry);
+        art.position.set(3.53, GF + 1.75, -4.8);
+        art.rotation.y = -Math.PI / 2;
+        scene.add(art);
+        track(art, 1.4);
+        block(M.dark, 3.54, 3.58, GF + 1.0, GF + 2.5, -5.4, -4.2, 1, false);
+        endPhase();
+        // books: one instanced draw, every spine a different muted colour
+        const bookGeo = new THREE.BoxGeometry(1, 1, 1);
+        geos.push(bookGeo);
+        const bookMat = std({ color: 0xffffff, roughness: 0.8 });
+        interiorMats.push(bookMat);
+        const bookMesh = new THREE.InstancedMesh(bookGeo, bookMat, books.length);
+        const bookM = new THREE.Matrix4();
+        books.forEach(([x, y, z, h], i) => {
+          bookM.compose(
+            new THREE.Vector3(x, y + h / 2, z),
+            new THREE.Quaternion(),
+            new THREE.Vector3(0.05, h, 0.24),
+          );
+          bookMesh.setMatrixAt(i, bookM);
+          bookMesh.setColorAt(
+            i,
+            bc.setHSL(rnd() < 0.5 ? 0.07 : 0.58, 0.15 + rnd() * 0.25, 0.25 + rnd() * 0.4),
+          );
+        });
+        scene.add(bookMesh);
+        track(bookMesh, 1);
+
+        // the laptop on the desk: aluminium base and lid, its screen showing the contact page
+        const screenTex = (() => {
+          const c = document.createElement("canvas");
+          c.width = 1024;
+          c.height = 640;
+          const t = new THREE.CanvasTexture(c);
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          const draw = () => {
+            const g = c.getContext("2d")!;
+            const disp = '"Fraunces", Georgia, serif',
+              sans = '"Manrope", system-ui, sans-serif';
+            g.fillStyle = "#12161a";
+            g.fillRect(0, 0, 1024, 640);
+            g.fillStyle = "#c89d66";
+            g.font = `600 22px ${disp}`;
+            g.fillText("Vinod Constructions", 56, 62);
+            g.fillStyle = "#b5b0a8";
+            g.font = `500 15px ${sans}`;
+            g.fillText("SERVICES    PROJECTS    ESTIMATE    CONTACT", 560, 62);
+            g.fillStyle = "#c89d66";
+            g.font = `600 15px ${sans}`;
+            g.fillText("07 · HANDOVER", 56, 150);
+            g.fillStyle = "#f4f1ec";
+            g.font = `500 60px ${disp}`;
+            g.fillText("Start your", 56, 226);
+            g.fillText("project", 56, 292);
+            g.fillStyle = "#b5b0a8";
+            g.font = `400 19px ${sans}`;
+            g.fillText("Tell us what you're planning and", 56, 344);
+            g.fillText("we'll reply with an estimate.", 56, 372);
+            const pill = (x: number, y: number, w: number, label: string, fill: boolean) => {
+              g.beginPath();
+              g.roundRect(x, y, w, 54, 10);
+              if (fill) {
+                const gr = g.createLinearGradient(x, y, x + w, y + 54);
+                gr.addColorStop(0, "#c89d66");
+                gr.addColorStop(1, "#a87b44");
+                g.fillStyle = gr;
+                g.fill();
+              } else {
+                g.strokeStyle = "#3a414a";
+                g.lineWidth = 2;
+                g.stroke();
+              }
+              g.fillStyle = fill ? "#12161a" : "#f4f1ec";
+              g.font = `600 18px ${sans}`;
+              g.fillText(label, x + 22, y + 34);
+            };
+            pill(56, 412, 190, "WhatsApp us", true);
+            pill(262, 412, 170, "Call us", false);
+            // the quote form, right
+            g.fillStyle = "#1b2026";
+            g.beginPath();
+            g.roundRect(540, 120, 430, 440, 18);
+            g.fill();
+            g.strokeStyle = "rgba(200,157,102,0.25)";
+            g.lineWidth = 2;
+            g.stroke();
+            const fields = ["Your name", "Phone", "Project type", "Tell us about it"];
+            fields.forEach((f, i) => {
+              g.fillStyle = "#12161a";
+              g.beginPath();
+              g.roundRect(572, 150 + i * 78, 366, i === 3 ? 96 : 56, 8);
+              g.fill();
+              g.fillStyle = "#6f6a63";
+              g.font = `400 17px ${sans}`;
+              g.fillText(f, 592, 184 + i * 78);
+            });
+            pill(572, 478 + 18, 366, "Request a quote", true);
+            t.needsUpdate = true;
+          };
+          draw();
+          document.fonts?.ready.then(() => !disposed && draw()).catch(() => {});
+          return t;
+        })();
+        const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, fog: false });
+        // just under the bloom threshold: the screen text stays crisp instead of hazing over
+        screenMat.color.setScalar(0.78);
+        interiorMats.push(screenMat);
+        const laptop = new THREE.Group();
+        const lid = new THREE.Group();
+        {
+          const base = new THREE.Mesh(rbox(0.36, 0.016, 0.25, 0.006), alu);
+          base.position.y = 0.008;
+          base.castShadow = true;
+          laptop.add(base);
+          lid.position.set(0, 0.016, -0.12);
+          lid.rotation.x = -0.24; // tilted back
+          const shell = new THREE.Mesh(rbox(0.36, 0.236, 0.008, 0.004), alu);
+          shell.position.set(0, 0.118, -0.005);
+          shell.castShadow = true;
+          const bezel = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.228), M.dark);
+          bezel.position.set(0, 0.118, -0.0005);
+          const display = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.206), screenMat);
+          display.position.set(0, 0.12, 0.0002);
+          display.name = "display";
+          geos.push(bezel.geometry, display.geometry);
+          lid.add(shell, bezel, display);
+          laptop.add(lid);
+        }
+        laptop.position.set(-1.1, GF + 0.78, -8.9);
+        scene.add(laptop);
+        beginPhase(0.36, 0.38, "grow");
+        track(laptop, 0.25);
+        endPhase();
+        const display = lid.getObjectByName("display")!;
+        const SCREEN_W = 0.33,
+          SCREEN_H = 0.206;
 
         // first-floor slab: long white cantilever with an LED line under its front edge
         beginPhase(0.35, 0.41, "drop");
@@ -677,6 +1013,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         warm(-3, GF + 2.6, -1.4, 26); // living pavilion spill onto the terrace
         warm(5, FF + 2.4, -0.6, 20); // upstairs
         warm(6, 1.6, 15, 6, 9); // jetty end
+        warm(1.65, S1 - 1.2, -4.8, 8, 6); // dining chandelier
+        warm(-5, S1 - 1.4, -4.7, 6, 5); // kitchen pendants
+        warm(0.05, GF + 1.15, -8.85, 3.5, 3.5); // study desk lamp
         warm(-17, G + 1.4, 2.4, 7, 8); // tree uplights spill
         warm(17.5, G + 1.4, -3.1, 7, 8);
         const poolLight = new THREE.PointLight(0x3fd4ff, 9, 10, 1.6);
@@ -803,16 +1142,44 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           tmx = 0,
           tmy = 0;
         let lastActivity = performance.now();
+        // Story progress is pinned to the page, not spread evenly over it: an element with
+        // `data-stage-p="0.4"` holds progress 0.4 at the moment its centre crosses the
+        // viewport centre. The story starts once the hero photo is ~45% scrolled away, and
+        // reaches 1 (laptop screen filling the view) as the #quote section enters the bottom.
+        // Anchors are measured on layout change only (getBoundingClientRect per scroll forces
+        // layout); without any (a test page) progress falls back to the whole page.
+        let pts: [number, number][] = [];
+        const measure = () => {
+          const vh = window.innerHeight,
+            sy = window.scrollY;
+          const heroH = document.getElementById("portal")?.offsetHeight ?? 0;
+          const next: [number, number][] = [[vh / 2 + heroH * 0.45, 0]];
+          document.querySelectorAll<HTMLElement>("[data-stage-p]").forEach((n) => {
+            const r = n.getBoundingClientRect();
+            next.push([r.top + sy + r.height / 2, Number(n.dataset["stageP"])]);
+          });
+          const quote = document.getElementById("quote");
+          next.push(
+            quote
+              ? [quote.getBoundingClientRect().top + sy - vh / 2, 1]
+              : [document.documentElement.scrollHeight - vh / 2, 1],
+          );
+          pts = next.sort((a, b) => a[0] - b[0]);
+        };
         const readScroll = () => {
           lastActivity = performance.now();
-          const max = document.documentElement.scrollHeight - window.innerHeight;
-          // the homepage hero photo covers the scene at first: the story starts as it fades
-          const start = Math.min(
-            max * 0.5,
-            (document.getElementById("portal")?.offsetHeight ?? 0) * 0.45,
-          );
-          target = max > start ? clamp01((window.scrollY - start) / (max - start)) : 0;
+          const y = window.scrollY + window.innerHeight / 2;
+          if (!pts.length || y <= pts[0]![0]) return void (target = 0);
+          for (let i = 1; i < pts.length; i++)
+            if (y <= pts[i]![0]) {
+              const [y0, p0] = pts[i - 1]!,
+                [y1, p1] = pts[i]!;
+              target = clamp01(p0 + ((p1 - p0) * (y - y0)) / Math.max(1, y1 - y0));
+              return;
+            }
+          target = 1;
         };
+        measure();
         readScroll();
         p = target;
 
@@ -888,6 +1255,48 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           poolLight.intensity = 9 * poolOn;
         };
 
+        // ---------- act two: walk in, through the house, to the laptop ----------
+        // Story timing: the exterior build plays over q 0–EXT (evaluated as q/EXT), the walk
+        // through the interior over EXT–ZOOM, then the zoom into the laptop screen to 1.
+        const EXT = 0.78,
+          ZOOM = 0.94;
+        const inPath: { pos: [number, number, number]; look: [number, number, number] }[] = [
+          PATH[PATH.length - 1]!, // the finished villa, wide (where act one ends)
+          { pos: [-1.6, GF + 1.7, 7.2], look: [-1.6, GF + 1.5, -2] }, // at the sliding door
+          { pos: [-1.6, GF + 1.65, -0.9], look: [-5.5, GF + 1.3, -3.5] }, // inside: stair, living
+          { pos: [-1.3, GF + 1.6, -3.9], look: [-1, GF + 1.3, -9.5] }, // kitchen and dining
+          { pos: [-1.15, GF + 1.45, -6.6], look: [-1.1, GF + 1, -9.6] }, // through the partition
+          { pos: [-1.1, GF + 1.12, -8.05], look: [-1.1, GF + 0.9, -9] }, // the desk and laptop
+        ];
+        const inPos = new THREE.CatmullRomCurve3(
+          inPath.map((k) => new THREE.Vector3(...k.pos)),
+          false,
+          "centripetal",
+        );
+        const inLook = new THREE.CatmullRomCurve3(
+          inPath.map((k) => new THREE.Vector3(...k.look)),
+          false,
+          "centripetal",
+        );
+        const held = (curveLen: number, s: number) => {
+          // ease in and out of each keyframe so the camera "holds" at every shot
+          const seg = s * (curveLen - 1);
+          const i = Math.min(curveLen - 2, Math.floor(seg));
+          const f = seg - i;
+          return (i + f * f * (3 - 2 * f)) / (curveLen - 1);
+        };
+        const screenC = new THREE.Vector3(),
+          screenN = new THREE.Vector3(),
+          zoomFrom = new THREE.Vector3(),
+          zoomLook = new THREE.Vector3();
+        const baseFov = camera.fov;
+        let fadeArmed = false;
+        setTimeout(() => {
+          // the 1.6 s intro fade is done; later fades (into the contact form) follow the scroll
+          renderer.domElement.style.transition = "opacity 0.2s linear";
+          fadeArmed = true;
+        }, 2000);
+
         const clock = new THREE.Clock();
         const render = () => {
           const t = reduced ? 0 : clock.getElapsedTime();
@@ -895,24 +1304,57 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           mx += (tmx - mx) * (reduced ? 0 : 0.04);
           my += (tmy - my) * (reduced ? 0 : 0.04);
           lakeTime.value = t;
-          build(p, t);
+          build(Math.min(1, p / EXT), t);
+          door.position.x =
+            (DOOR.x0 + DOOR.x1) / 2 + ease(win(p, 0.79, 0.82)) * (DOOR.x1 - DOOR.x0 - 0.05);
+          fireMat.emissiveIntensity = 4 * win(p, 0.3, 0.45);
+          // indoors: no lake reflection to render once the camera faces the back of the house
+          lake.visible = p < 0.86;
+          const outdoors = 1 - win(p, 0.76, 0.8); // mouse lean, drift, pull-back fade out
+          const fov = lerp(baseFov, camera.aspect < 1 ? 72 : 55, ease(win(p, 0.79, 0.84)));
+          const near = p > 0.8 ? 0.02 : 0.3;
+          if (fov !== camera.fov || near !== camera.near) {
+            camera.fov = fov;
+            camera.near = near;
+            camera.updateProjectionMatrix();
+          }
 
-          // ease in and out of each keyframe so the camera "holds" at every shot
-          const seg = p * (PATH.length - 1);
-          const i = Math.min(PATH.length - 2, Math.floor(seg));
-          const f = seg - i;
-          const u = (i + f * f * (3 - 2 * f)) / (PATH.length - 1);
-          posCurve.getPoint(u, camPos);
-          lookCurve.getPoint(u, look);
-          // portrait screens see less width: pull back so the villa still fits
-          if (camera.aspect < 1)
+          if (p <= EXT) {
+            const u = held(PATH.length, p / EXT);
+            posCurve.getPoint(u, camPos);
+            lookCurve.getPoint(u, look);
+          } else {
+            const u = held(inPath.length, Math.min(1, (p - EXT) / (ZOOM - EXT)));
+            inPos.getPoint(u, camPos);
+            inLook.getPoint(u, look);
+          }
+          // portrait screens see less width: pull back so the villa still fits (outdoors only)
+          if (camera.aspect < 1 && outdoors > 0)
             camPos
               .sub(look)
-              .multiplyScalar(Math.min(2.2, 1 / camera.aspect) * 0.95)
+              .multiplyScalar(lerp(1, Math.min(2.2, 1 / camera.aspect) * 0.95, outdoors))
               .add(look);
           right.subVectors(camPos, look).cross(camera.up).normalize();
-          camPos.addScaledVector(right, mx * 1.6 + Math.sin(t * 0.11) * 0.5);
-          camPos.y = Math.max(0.9, camPos.y - my * 0.8 + Math.sin(t * 0.15) * 0.15);
+          camPos.addScaledVector(right, (mx * 1.6 + Math.sin(t * 0.11) * 0.5) * outdoors);
+          camPos.y = Math.max(0.9, camPos.y + (-my * 0.8 + Math.sin(t * 0.15) * 0.15) * outdoors);
+
+          // the zoom: along the screen's facing direction to the distance at which it covers
+          // the whole viewport, then hand the view to the page (the contact form arrives next)
+          if (p > ZOOM) {
+            display.getWorldPosition(screenC);
+            display.getWorldDirection(screenN);
+            const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+            // landscape: the screen covers the whole view; portrait: it spans the full width
+            // (covering would crop the wide screen to its middle), the page dark above and below
+            const fitH = SCREEN_H / 2 / tan,
+              fitW = SCREEN_W / 2 / (tan * camera.aspect);
+            const d = camera.aspect < 1 ? fitW * 1.02 : 0.97 * Math.min(fitH, fitW);
+            const z = ease(win(p, ZOOM, 1));
+            zoomFrom.copy(camPos);
+            zoomLook.copy(look);
+            camPos.lerpVectors(zoomFrom, screenC.clone().addScaledVector(screenN, d), z);
+            look.lerpVectors(zoomLook, screenC, z);
+          }
           camera.position.copy(camPos);
           camera.lookAt(look);
 
@@ -922,9 +1364,14 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           if (shift > 0.001) camera.setViewOffset(w, h, -w * shift, 0, w, h);
           else if (camera.view?.enabled) camera.clearViewOffset();
 
+          // last moment: the canvas fades to the page's own background as the form arrives
+          if (fadeArmed) renderer.domElement.style.opacity = String(1 - win(p, 0.975, 0.998));
+
           if (composer) composer.render();
           else renderer.render(scene, camera);
+          atEnd = p > 0.999;
         };
+        let atEnd = false;
 
         // drop to 30 fps (15 on phones) once scroll and pointer have settled
         const IDLE_AFTER = 2500,
@@ -958,7 +1405,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         };
         const loop = (now: number) => {
           raf = requestAnimationFrame(loop);
-          if (document.hidden) return;
+          // hidden tab, or parked on the contact form / footer where the canvas has faded out
+          if (document.hidden || (atEnd && target > 0.999)) return;
           const settled =
             Math.abs(target - p) < 1e-4 &&
             Math.abs(tmx - mx) < 1e-3 &&
@@ -990,6 +1438,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               Math.round(w * rs * renderer.getPixelRatio()),
               Math.round(h * rs * renderer.getPixelRatio()),
             );
+          measure();
           readScroll();
           if (reduced) render();
         };
@@ -997,7 +1446,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         window.addEventListener("pointermove", onMove, { passive: true });
         window.addEventListener("resize", onResize);
         // page height changes as sections and images load
-        const ro = new ResizeObserver(() => readScroll());
+        const ro = new ResizeObserver(() => {
+          measure();
+          readScroll();
+        });
         ro.observe(document.body);
 
         render();
@@ -1013,8 +1465,12 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           geos.forEach((g) => g.dispose());
           scene.traverse((o) => (o as T.Mesh).geometry?.dispose());
           Object.values(M).forEach((m) => m.dispose());
-          [foliage, trunkMat, roomMat, brickMat, heroMat].forEach((m) => m.dispose());
+          [foliage, trunkMat, roomMat, brickMat, heroMat, ...interiorMats].forEach((m) =>
+            m.dispose(),
+          );
+          [artTex, screenTex].forEach((t) => t.dispose());
           wall.dispose();
+          bookMesh.dispose();
           roomTex.dispose();
           realTex.forEach((t) => t.dispose());
           lake.dispose();

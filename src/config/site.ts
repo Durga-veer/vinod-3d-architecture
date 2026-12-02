@@ -162,15 +162,17 @@ export const AREA_MAX = 6000;
 
 /** Captions for the full-screen pauses that pin the 3D construction story. */
 export const interludes = {
+  // `p` pins each caption to a moment of the homepage 3D story (LuxuryScene): the build
+  // runs 0–0.78, the interior walk-through 0.78–0.94, the laptop zoom into Contact 0.94–1
   foundation: {
-    p: 0.13,
+    p: 0.05,
     n: "02",
     title: "Every home starts below ground.",
     text: "We mark the plot, dig to firm strata and pour reinforced footings and plinth beams before a single brick goes up.",
     points: ["Site survey", "RCC footings", "Plinth beams"],
   },
   brickwork: {
-    p: 0.32,
+    p: 0.2,
     n: "03",
     title: "Brick by brick, course by course.",
     text: "Quality bricks laid true to line and level, with RCC columns tying every wall into the frame.",
@@ -178,14 +180,14 @@ export const interludes = {
     align: "right",
   },
   structure: {
-    p: 0.54,
+    p: 0.4,
     n: "04",
     title: "A frame engineered to last.",
     text: "Columns, beams and slabs cast floor by floor, so the structure carries your home for generations.",
     points: ["RCC frame", "Slab casting", "Structural checks"],
   },
   finishing: {
-    p: 0.76,
+    p: 0.52,
     n: "05",
     title: "Finished in stone, timber and glass.",
     text: "Smooth plaster, natural stone cladding, warm timber accents and full-height glazing. The details that make a residence premium.",
@@ -193,18 +195,25 @@ export const interludes = {
     align: "right",
   },
   landscaping: {
-    p: 0.87,
+    p: 0.66,
     n: "06",
     title: "Landscaped, lit and ready.",
     text: "Lawns, a pool deck, a paved drive and a compound wall, so the home is complete the day you move in.",
     points: ["Lawns & trees", "Pool deck", "Driveway"],
   },
   handover: {
-    p: 0.975,
+    p: 0.76,
     n: "07",
     title: "Lights on. Welcome home.",
     text: "A finished residence, handed over with every light, fitting and finish in place.",
     points: ["Final inspection", "Snag-free handover", "Keys to you"],
     align: "right",
+  },
+  inside: {
+    p: 0.86,
+    n: "08",
+    title: "Step inside. Every finish, exactly as planned.",
+    text: "Timber ceilings, oak floors, a floating stair and a quiet study. Interiors detailed and delivered by the same team that built the frame.",
+    points: ["Timber & oak", "Floating stair", "Smart lighting"],
   },
 } as const;

@@ -20,7 +20,7 @@ export function Interlude({ p, n, title, text, points, align = "left" }: Interlu
         className={`mx-auto flex w-full max-w-6xl px-4 ${align === "right" ? "md:justify-end" : ""}`}
       >
         <div data-reveal className="reveal interlude max-w-md">
-          <p className="text-xs uppercase tracking-[0.35em] text-primary">Stage {n} / 07</p>
+          <p className="text-xs uppercase tracking-[0.35em] text-primary">Stage {n} / 08</p>
           <h2 className="mt-3 font-display text-3xl leading-tight md:text-6xl">{title}</h2>
           <p className="mt-3 text-sm text-foreground/85 md:text-base">{text}</p>
           <ul className="mt-5 flex flex-wrap gap-2">
