@@ -534,8 +534,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           }
         }
         const brickMat = std({ color: 0xffffff, roughness: 0.88 });
-        // bevelled edges catch highlights like real fired clay (unit box, scaled per brick)
-        const brickGeo = new RoundedBoxGeometry(1, 1, 1, 2, 0.12);
+        // bevelled edges catch highlights like real fired clay (unit box, scaled per brick);
+        // phones get a single-step bevel: a third of the triangles across ~1,100 bricks
+        const brickGeo = new RoundedBoxGeometry(1, 1, 1, mobile ? 1 : 2, 0.12);
         geos.push(brickGeo);
         const wall = new THREE.InstancedMesh(brickGeo, brickMat, bricks.length);
         wall.castShadow = wall.receiveShadow = true;
@@ -2943,7 +2944,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               g.scene.traverse((o) => {
                 const m = o as T.Mesh;
                 if (!m.isMesh) return;
-                m.castShadow = m.receiveShadow = true;
+                // phones skip the models in the shadow pass: the plant pots alone are ~37k
+                // triangles each, and their shadows mostly fall indoors, under the slabs
+                m.castShadow = !mobile;
+                m.receiveShadow = true;
                 for (const mat of [m.material].flat()) modelMats.add(mat);
               });
               return g.scene;

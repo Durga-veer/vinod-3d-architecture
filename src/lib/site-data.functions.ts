@@ -51,11 +51,19 @@ export const getPublicSiteData = createServerFn({ method: "GET" }).handler(
     }
     // An empty portfolio keeps the built-in showcase until the owner adds real projects.
     if (portfolio.data && portfolio.data.length > 0) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const urls = await signPortfolioUrls(
-        supabaseAdmin,
-        portfolio.data.map((p) => p.image_path ?? ""),
-      );
+      // Photos are private and signed with the server key. Without that key (a checkout
+      // missing Lovable's secrets) show the projects without photos, like a signing error,
+      // rather than failing the whole homepage.
+      let urls: Record<string, string> = {};
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        urls = await signPortfolioUrls(
+          supabaseAdmin,
+          portfolio.data.map((p) => p.image_path ?? ""),
+        );
+      } catch (e) {
+        console.error("[portfolio] signing unavailable:", (e as Error).message);
+      }
       out.projects = portfolio.data.map((p) => ({
         title: p.title,
         cat: p.category as ProjectCategory,
