@@ -7,6 +7,7 @@ import { SiteAssistant } from "@/components/site/SiteAssistant";
 import { Header } from "@/components/site/Header";
 import { Hero } from "@/components/site/Hero";
 import { Interlude } from "@/components/site/Interlude";
+import { IntroLoader } from "@/components/site/IntroLoader";
 import { Projects } from "@/components/site/Projects";
 import { Ribbon } from "@/components/site/Ribbon";
 import { Services } from "@/components/site/Services";
@@ -16,11 +17,13 @@ import { WhyUs } from "@/components/site/WhyUs";
 import { interludes, PHONE, services } from "@/config/site";
 import { useCursorFx, useReveal, useScrollEffects } from "@/hooks/use-scroll-effects";
 import { useSmoothScroll } from "@/hooks/use-smooth-scroll";
+import { useTitleReveal } from "@/hooks/use-title-reveal";
 import "lenis/dist/lenis.css";
 import { useReducedMotion } from "@/lib/motion";
 import { track } from "@/lib/track";
 
-// finished luxury villa on a lake at night; the build-stage scene lives on in the client portal
+// the 3D story: one brick to a lit villa on a lake, then inside to the laptop and Contact
+// (the build-stage Scene3D lives on in the client portal)
 const LuxuryScene = lazy(() => import("@/components/LuxuryScene"));
 
 const localBusiness = (telephone: string) => ({
@@ -92,6 +95,7 @@ function HomePage() {
   const [mounted, setMounted] = useState(false);
   useReveal(reduced);
   useSmoothScroll(reduced);
+  useTitleReveal(reduced);
   useEffect(() => setMounted(true), []);
   // anonymous analytics: one page view, plus WhatsApp / call taps anywhere on the page
   useEffect(() => {
@@ -108,6 +112,7 @@ function HomePage() {
 
   return (
     <div className="relative overflow-x-clip bg-background text-foreground">
+      <IntroLoader reduced={reduced} />
       {mounted && (
         <Suspense fallback={null}>
           <LuxuryScene reduced={reduced} />

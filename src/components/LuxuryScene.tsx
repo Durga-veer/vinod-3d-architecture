@@ -47,6 +47,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
       import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
       import("three/examples/jsm/postprocessing/OutputPass.js"),
       import("three/examples/jsm/geometries/RoundedBoxGeometry.js"),
+      import("three/examples/jsm/loaders/GLTFLoader.js"),
+      import("three/examples/jsm/libs/meshopt_decoder.module.js"),
+      import("three/examples/jsm/postprocessing/ShaderPass.js"),
     ]).then(
       ([
         THREE,
@@ -58,6 +61,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         { UnrealBloomPass },
         { OutputPass },
         { RoundedBoxGeometry },
+        { GLTFLoader },
+        { MeshoptDecoder },
+        { ShaderPass },
       ]) => {
         const el = host.current;
         if (disposed || !el) return;
@@ -94,6 +100,16 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         scene.background = new THREE.Color(0x05080d);
         scene.fog = new THREE.FogExp2(0x04070c, 0.006);
         const camera = new THREE.PerspectiveCamera(mobile ? 52 : 36, s0.w / s0.h, 0.3, 1200);
+
+        // Every asset (textures, sky, models) loads through one manager, which reports progress
+        // to the page's intro screen (IntroLoader) as window events: "lux:progress" {loaded,
+        // total} and "lux:ready". The scene renders with fallbacks meanwhile; nothing waits.
+        const manager = new THREE.LoadingManager();
+        const emit = (type: string, detail?: object) =>
+          window.dispatchEvent(new CustomEvent(type, { detail }));
+        manager.onProgress = (_url, loaded, total) => emit("lux:progress", { loaded, total });
+        manager.onLoad = () => emit("lux:ready");
+        manager.onError = () => {}; // a failed asset keeps its fallback; progress still completes
 
         // ---------- materials (plain colours first, photo textures swap in when loaded) ----------
         const std = (o: T.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
@@ -542,6 +558,40 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           track(m, 0.6);
           return m;
         };
+        // Real models (Poly Haven, CC0; /public/models, meshopt + WebP) replace placeholder
+        // shapes once loaded. The placeholder stays as the anchor, so the model keeps its place
+        // in the build animation; it just stops drawing itself and carries the model. If a
+        // model fails to load, the simple shape remains.
+        type Swap = {
+          host: T.Mesh;
+          model: string;
+          rotY: number;
+          floorY: number; // world height the model's base sits on
+          scale: number;
+          restY: number;
+          also: T.Mesh[]; // further placeholder parts to hide
+        };
+        const swaps: Swap[] = [];
+        const hiddenMat = new THREE.MeshBasicMaterial({ visible: false });
+        const swap = (
+          host: T.Mesh,
+          model: string,
+          o: { rotY?: number; floorY?: number; scale?: number; also?: T.Mesh[] } = {},
+        ) => {
+          swaps.push({
+            host,
+            model,
+            rotY: o.rotY ?? 0,
+            floorY: o.floorY ?? GF,
+            scale: o.scale ?? 1,
+            restY: host.position.y,
+            also: o.also ?? [],
+          });
+          return host;
+        };
+        /** An invisible anchor for a model with no placeholder shape. */
+        const spot = (x: number, y: number, z: number) =>
+          soft(rbox(0.3, 0.3, 0.3, 0.02), hiddenMat, x, y, z);
         beginPhase(0.3, 0.37, "rise");
         // shell: oak floor, timber ceiling, beams, an LED cove along the back wall
         block(M.deck, -9.4, 4, GF - 0.005, GF + 0.015, -9.8, 0, 1.4, false);
@@ -557,28 +607,50 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         }
         // living: rug, sofa facing the lake, coffee table, floor lamp; fireplace on the timber wall
         block(rugMat, -7.6, -3.6, GF + 0.015, GF + 0.03, -3.4, -0.9, 1, false);
-        soft(rbox(3, 0.42, 0.95), M.sofa, -5.6, GF + 0.21, -3.05);
-        soft(rbox(3, 0.5, 0.22), M.sofa, -5.6, GF + 0.62, -3.5);
-        soft(rbox(0.95, 0.42, 1.6), M.sofa, -7.6, GF + 0.21, -2.2);
-        soft(rbox(1.3, 0.32, 0.7, 0.03), M.oak, -5.4, GF + 0.16, -1.8);
+        const sofaBack = soft(rbox(3, 0.5, 0.22), M.sofa, -5.6, GF + 0.62, -3.5);
+        swap(soft(rbox(3, 0.42, 0.95), M.sofa, -5.6, GF + 0.21, -3.05), "sofa_03", {
+          also: [sofaBack],
+        });
+        swap(soft(rbox(0.95, 0.42, 1.6), M.sofa, -7.6, GF + 0.21, -2.2), "modern_arm_chair_01", {
+          rotY: Math.PI / 2,
+        });
+        swap(
+          soft(rbox(1.3, 0.32, 0.7, 0.03), M.oak, -5.4, GF + 0.16, -1.8),
+          "modern_coffee_table_01",
+        );
+        swap(spot(3.25, GF + 0.15, -0.35), "potted_plant_02");
         block(M.dark, -8.05, -7.97, GF, GF + 1.5, -1.3, -1.22, 1);
         soft(new THREE.CylinderGeometry(0.18, 0.22, 0.3, 20), M.lamp, -8.01, GF + 1.62, -1.26);
         block(M.dark, 3.55, 3.99, GF, GF + 2.7, -3.3, -0.7, 1); // fireplace surround
         block(fireMat, 3.52, 3.56, GF + 0.42, GF + 0.78, -2.7, -1.3, 1, false);
-        soft(rbox(0.85, 0.7, 0.85), M.sofa, 1.9, GF + 0.35, -2.6);
-        soft(rbox(0.85, 0.7, 0.85), M.sofa, 1.9, GF + 0.35, -1.3);
+        for (const z of [-2.6, -1.3])
+          swap(soft(rbox(0.85, 0.7, 0.85), M.sofa, 1.9, GF + 0.35, z), "modern_arm_chair_01", {
+            rotY: Math.PI / 2,
+          });
         // kitchen island with stools and pendants; dining table under a chandelier
         block(M.dark, -6.4, -3.7, GF, GF + 0.86, -5.2, -4.25, 1);
         block(M.travertine, -6.5, -3.6, GF + 0.86, GF + 0.92, -5.3, -4.1, 1);
         for (const x of [-5.9, -5.05, -4.2]) {
-          soft(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 18), M.oak, x, GF + 0.66, -3.75);
-          block(M.dark, x - 0.025, x + 0.025, GF, GF + 0.63, -3.775, -3.725, 1);
+          const leg = block(M.dark, x - 0.025, x + 0.025, GF, GF + 0.63, -3.775, -3.725, 1);
+          swap(
+            soft(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 18), M.oak, x, GF + 0.66, -3.75),
+            "bar_chair_round_01",
+            {
+              rotY: Math.PI,
+              also: [leg],
+            },
+          );
           soft(new THREE.CylinderGeometry(0.12, 0.16, 0.2, 16), M.lamp, x, S1 - 1.15, -4.72);
         }
+        swap(spot(-5.05, GF + 1.07, -4.7), "ceramic_vase_01", { floorY: GF + 0.92 });
         block(M.oak, 0.2, 3.1, GF + 0.72, GF + 0.77, -5.4, -4.2, 1);
         block(M.dark, 0.5, 2.8, GF, GF + 0.72, -4.85, -4.75, 1);
         for (const x of [0.75, 1.65, 2.55])
-          for (const z of [-5.75, -3.85]) soft(rbox(0.5, 0.85, 0.5, 0.05), M.sofa, x, GF + 0.42, z);
+          for (const z of [-5.75, -3.85])
+            swap(soft(rbox(0.5, 0.85, 0.5, 0.05), M.sofa, x, GF + 0.42, z), "dining_chair_02", {
+              rotY: z < -4.8 ? 0 : Math.PI,
+            });
+        swap(spot(1.65, GF + 0.92, -4.8), "potted_plant_04", { floorY: GF + 0.77, scale: 0.8 });
         for (let i = 0; i < 9; i++) {
           const a = (i / 9) * Math.PI * 2;
           soft(
@@ -626,7 +698,14 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         block(M.oak, -2.7, 0.5, GF + 0.74, GF + 0.78, -9.3, -8.55, 1);
         block(shelfMat, -2.6, -2.52, GF, GF + 0.74, -9.25, -8.6, 1);
         block(shelfMat, 0.32, 0.4, GF, GF + 0.74, -9.25, -8.6, 1);
-        soft(rbox(0.55, 0.9, 0.55, 0.06), leather, -1.1, GF + 0.45, -9.55); // chair behind the desk
+        // chair behind the desk
+        swap(
+          soft(rbox(0.55, 0.9, 0.55, 0.06), leather, -1.1, GF + 0.45, -9.55),
+          "modern_arm_chair_01",
+        );
+        swap(spot(-3.2, GF + 0.15, -9.15), "potted_plant_02");
+        swap(spot(-2.9, GF + 0.15, -5.85), "potted_plant_02", { rotY: 2 });
+        swap(spot(-0.45, GF + 0.93, -9.1), "ceramic_vase_01", { floorY: GF + 0.78, scale: 0.8 });
         soft(new THREE.CylinderGeometry(0.06, 0.09, 0.32, 14), M.dark, 0.05, GF + 0.94, -8.95);
         soft(new THREE.CylinderGeometry(0.15, 0.2, 0.22, 20), lampShade, 0.05, GF + 1.21, -8.95);
         for (let k = 0; k < 4; k++)
@@ -848,7 +927,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         // ---------- trees: sculpted canopies lit from below, plus a line of cypresses ----------
         const foliage = std({ color: 0x243a1f, roughness: 0.9 });
         // uplighting: warm glow on the underside of each canopy, fading upward
-        foliage.onBeforeCompile = (sh) => {
+        const uplight = (sh: { vertexShader: string; fragmentShader: string }) => {
           sh.vertexShader = sh.vertexShader
             .replace("#include <common>", "#include <common>\nvarying float vH;")
             .replace(
@@ -862,6 +941,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.38) * 0.2 * (1.0 - smoothstep(1.5, 6.5, vH));",
             );
         };
+        foliage.onBeforeCompile = uplight;
+        // code-made trees are the fallback; the real tree model replaces each one once loaded
+        const trees: { t: T.Group; s: number; rot: number }[] = [];
         const trunkMat = std({ color: 0x2b2018, roughness: 1 });
         const blob = (r: number) => {
           const g = new THREE.IcosahedronGeometry(r, 2);
@@ -894,6 +976,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           t.position.set(x, G, z);
           scene.add(t);
           track(t, 1);
+          trees.push({ t, s, rot: rnd() * Math.PI * 2 });
           // the uplight itself: a small glowing disc at the trunk
           block(M.lamp, x - 0.12, x + 0.12, G, G + 0.05, z + 0.4, z + 0.64, 1, false);
         };
@@ -921,10 +1004,21 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         for (let z = -9; z <= 3; z += 2.4) cypress(-25.5, z);
         for (let z = -9; z <= 3; z += 2.4) cypress(23.5, z);
         endPhase();
-        // hedges framing the lawn
+        // hedges framing the lawn, with real shrub beds in front and at the terrace corners
         beginPhase(0.64, 0.72, "rise");
         block(M.hedge, -24, -15, G, G + 1.1, -0.6, 0.6, 1);
         block(M.hedge, 15, 22, G, G + 1.1, -0.6, 0.6, 1);
+        const shrubAt = (x: number, z: number, model: string, rotY = 0) =>
+          swap(block(hiddenMat, x - 0.2, x + 0.2, G, G + 0.4, z - 0.2, z + 0.2, 1, false), model, {
+            floorY: G - 0.02,
+            rotY,
+          });
+        shrubAt(-19.5, 1.7, "shrub_02");
+        shrubAt(18.5, 1.7, "shrub_02", Math.PI);
+        shrubAt(-14.9, 4.5, "shrub_04", 0.6);
+        shrubAt(13.9, 4.7, "shrub_04", 2.1);
+        shrubAt(-26.5, 4.6, "shrub_04", 4);
+        shrubAt(24.6, 4.6, "shrub_04", 1.3);
         endPhase();
 
         // ---------- far shore: hills and distant city lights ----------
@@ -1026,7 +1120,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const pmrem = new THREE.PMREMGenerator(renderer);
         let envRT: T.WebGLRenderTarget | null = null;
         let skyTex: T.DataTexture | null = null;
-        new RGBELoader()
+        new RGBELoader(manager)
           .loadAsync("/textures/night_1k.hdr")
           .then((hdr) => {
             if (disposed) return void hdr.dispose();
@@ -1043,7 +1137,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
         // ---------- photo-scanned PBR textures (Poly Haven, CC0) ----------
         const realTex: T.Texture[] = [];
-        const loader = new THREE.TextureLoader();
+        const loader = new THREE.TextureLoader(manager);
         const load = (url: string, srgb: boolean) =>
           loader.loadAsync(url).then((t) => {
             if (disposed) {
@@ -1093,10 +1187,77 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             })
             .catch(() => {}); // offline: plain colours remain
 
+        // ---------- real 3D models: furniture, plants, shrubs and trees ----------
+        const gltf = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+        const modelMats = new Set<T.Material>();
+        const models = new Map<string, Promise<T.Object3D>>();
+        const loadModel = (name: string) => {
+          let pr = models.get(name);
+          if (!pr) {
+            pr = gltf.loadAsync(`/models/${name}.glb`).then((g) => {
+              g.scene.traverse((o) => {
+                const m = o as T.Mesh;
+                if (!m.isMesh) return;
+                m.castShadow = m.receiveShadow = true;
+                for (const mat of [m.material].flat()) modelMats.add(mat);
+              });
+              return g.scene;
+            });
+            models.set(name, pr);
+          }
+          return pr;
+        };
+        const fitBox = new THREE.Box3();
+        for (const sw of swaps)
+          loadModel(sw.model)
+            .then((src) => {
+              if (disposed) return;
+              const m = src.clone(true);
+              m.rotation.y = sw.rotY;
+              m.scale.setScalar(sw.scale);
+              m.updateMatrixWorld(true);
+              fitBox.setFromObject(m);
+              // centre it on the anchor and sit its base on the given floor height
+              m.position.set(
+                -(fitBox.min.x + fitBox.max.x) / 2,
+                sw.floorY - sw.restY - fitBox.min.y,
+                -(fitBox.min.z + fitBox.max.z) / 2,
+              );
+              sw.host.add(m);
+              sw.host.material = hiddenMat;
+              for (const a of sw.also) a.material = hiddenMat;
+              if (reduced) render();
+            })
+            .catch(() => {}); // keep the placeholder shape
+        loadModel("island_tree_02")
+          .then((src) => {
+            if (disposed) return;
+            src.traverse((o) => {
+              // trees receive light but cast no moon shadow: those fell on dark lawn, and
+              // skipping them saves a full extra pass over the heaviest geometry
+              o.castShadow = false;
+              const mat = (o as T.Mesh).material as T.MeshStandardMaterial | undefined;
+              if (!mat) return;
+              mat.onBeforeCompile = uplight; // the same warm uplight as the fallback canopies
+              mat.transparent = false; // leaves are modelled, not alpha cards
+              mat.needsUpdate = true;
+            });
+            for (const { t, s, rot } of trees) {
+              for (const c of t.children) c.visible = false;
+              const m = src.clone(true);
+              m.scale.setScalar(1.7 * s);
+              m.rotation.y = rot;
+              t.add(m);
+            }
+            if (reduced) render();
+          })
+          .catch(() => {}); // keep the code-made trees
+
         // ---------- post-processing ----------
         let composer: InstanceType<typeof EffectComposer> | null = null;
         let bloom: InstanceType<typeof UnrealBloomPass> | null = null;
         let aoPass: InstanceType<typeof GTAOPass> | null = null;
+        let grade: InstanceType<typeof ShaderPass> | null = null;
         if (!lowPower) {
           composer = new EffectComposer(renderer);
           composer.addPass(new RenderPass(scene, camera));
@@ -1118,6 +1279,40 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           bloom = new UnrealBloomPass(new THREE.Vector2(s0.w, s0.h), 0.75, 0.55, 0.82);
           composer.addPass(bloom);
           composer.addPass(new OutputPass());
+          // Film grade, on the final sRGB image: a soft vignette, fine animated grain, warm
+          // highlights over slightly cool shadows and a gentle contrast curve. One cheap pass.
+          grade = new ShaderPass({
+            uniforms: {
+              tDiffuse: { value: null },
+              time: { value: 0 },
+              aspect: { value: s0.w / s0.h },
+              grain: { value: mobile ? 0.03 : 0.04 },
+            },
+            vertexShader: /* glsl */ `
+              varying vec2 vUv;
+              void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+            fragmentShader: /* glsl */ `
+              uniform sampler2D tDiffuse;
+              uniform float time, aspect, grain;
+              varying vec2 vUv;
+              float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+              void main() {
+                vec3 c = texture2D(tDiffuse, vUv).rgb;
+                float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+                // split tone: cool, deep shadows; warm, golden highlights
+                c = mix(c * vec3(0.94, 0.98, 1.05), c * vec3(1.05, 1.0, 0.92), smoothstep(0.25, 0.75, l));
+                // gentle S-curve
+                c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
+                // vignette
+                vec2 q = (vUv - 0.5) * vec2(aspect, 1.0);
+                c *= mix(1.0, 0.72, smoothstep(0.45, 1.15, length(q)));
+                // grain, strongest in the mid-tones like real film
+                float n = hash(vUv * vec2(1920.0, 1080.0) + fract(time * 7.13) * 100.0) - 0.5;
+                c += n * grain * (1.0 - abs(l - 0.5) * 1.4);
+                gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+              }`,
+          });
+          composer.addPass(grade);
         }
 
         // ---------- camera path ----------
@@ -1304,6 +1499,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           mx += (tmx - mx) * (reduced ? 0 : 0.04);
           my += (tmy - my) * (reduced ? 0 : 0.04);
           lakeTime.value = t;
+          if (grade) grade.uniforms["time"]!.value = t;
           build(Math.min(1, p / EXT), t);
           door.position.x =
             (DOOR.x0 + DOOR.x1) / 2 + ease(win(p, 0.79, 0.82)) * (DOOR.x1 - DOOR.x0 - 0.05);
@@ -1432,6 +1628,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
           composer?.setSize(w, h);
+          if (grade) grade.uniforms["aspect"]!.value = w / h;
           lake
             .getRenderTarget()
             .setSize(
@@ -1469,6 +1666,12 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             m.dispose(),
           );
           [artTex, screenTex].forEach((t) => t.dispose());
+          hiddenMat.dispose();
+          modelMats.forEach((m) => {
+            for (const v of Object.values(m))
+              if ((v as T.Texture)?.isTexture) (v as T.Texture).dispose();
+            m.dispose();
+          });
           wall.dispose();
           bookMesh.dispose();
           roomTex.dispose();
