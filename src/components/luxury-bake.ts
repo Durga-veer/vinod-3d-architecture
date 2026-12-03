@@ -221,5 +221,15 @@ export async function applyBake(
     m.material = v;
     applied++;
   });
-  return { mats: [...variants.values()], scale: meta.scale, applied, skipped, light, ao };
+  // `variants` maps each live material to its baked copy, so colour changes made to the live
+  // material (the build story paints raw plaster white) can be mirrored onto the copy
+  return {
+    mats: [...variants.values()],
+    variants,
+    scale: meta.scale,
+    applied,
+    skipped,
+    light,
+    ao,
+  };
 }

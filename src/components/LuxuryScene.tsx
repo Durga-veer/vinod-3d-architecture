@@ -3,24 +3,31 @@ import type * as T from "three";
 import { ambienceMix } from "@/lib/ambience";
 
 /**
- * Homepage backdrop: a luxury villa on a lake at night, built as you scroll. The story opens
- * on a single brick in a spotlight; it multiplies into a brick feature wall, the floors and
- * glass rise, the roof lands, the lights come on, the garden grows, and the camera pulls back
- * to the finished villa. Procedural geometry, photo-scanned PBR textures and a real
- * night-sky HDRI from /public/textures (Poly Haven, CC0). three.js loads lazily; the canvas
- * is decorative (aria-hidden).
+ * Homepage backdrop: a lakefront villa in the city at night, built as you scroll the way a
+ * real site builds it. The story opens on a single brick in a spotlight, which settles on the
+ * first pallet delivered. Then the plot is marked out in lime, footings and plinth beams are
+ * poured, steel cages rise for the columns and are boxed in plywood and cast; each slab is
+ * propped, decked, steel-fixed and poured; the walls go up in fired brick and AAC block; then
+ * plaster, paint, timber cladding and glass. A tower crane, scaffolding and floodlights work
+ * the site and leave before the lights come on, the garden grows and the camera pulls back.
+ * Around it: a street grid of lit towers, traffic and a lakefront promenade.
+ * Procedural geometry, photo-scanned PBR textures and a real night-sky HDRI from
+ * /public/textures (Poly Haven, CC0). three.js loads lazily; the canvas is decorative
+ * (aria-hidden).
  *
  * Desktop: mirror reflections, ambient occlusion and bloom (AO drops out on slow GPUs).
- * Phones: lighter reflections, no AO. Reduced motion: no animation loop, renders on scroll.
+ * Phones: lighter reflections, no AO, a smaller city. Reduced motion: no animation loop,
+ * renders on scroll. Dev only: `?story=0.4` pins the story at that progress.
  */
 
 // camera path keyframes over story progress 0..1 (metres; the villa faces +z, the lake)
 const PATH: { pos: [number, number, number]; look: [number, number, number] }[] = [
   { pos: [-4.3, 2.75, 8.6], look: [-6, 2.3, 6] }, // the hero brick, close
+  { pos: [9, 8, 22], look: [-1.5, 1.2, -4] }, // footings, then the first columns cast
+  { pos: [16, 9, 31], look: [0, 3.2, -3] }, // the first slab poured, the crane working
+  { pos: [-6, 21, 28], look: [0, 2.5, -4] }, // aerial: the roof slab steel-fixed and cast
   { pos: [1, 5, 17], look: [-9.4, 3.8, -4] }, // the brick wall climbing
-  { pos: [16, 9, 31], look: [0, 3.5, -3] }, // floors and roof arriving
-  { pos: [-6, 21, 28], look: [0, 1.5, -4] }, // aerial as it completes
-  { pos: [-21, 3.6, 12], look: [-4, 2.4, -1] }, // pool side: lights come on
+  { pos: [-21, 3.6, 12], look: [-4, 2.4, -1] }, // pool side: finished, lights come on
   { pos: [7.5, 1.9, 17.5], look: [0, 3.6, -3] }, // the jetty, garden growing
   { pos: [0, 7.5, 40], look: [0, 3.6, -3] }, // the finished villa, wide
 ];
@@ -148,9 +155,13 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             transparent: true,
             opacity: 0.92,
           }),
-          city: new THREE.MeshBasicMaterial({ color: 0xffc58a, fog: false }),
-          hill: std({ color: 0x0b1015, roughness: 1 }),
         };
+        // Colours the build animates: walls and slabs are raw cement until they're painted;
+        // the plot is bare earth until the lawn goes in. These hold each finish's own tint
+        // (the PBR loader updates them once the photo textures arrive).
+        const plasterTint = M.plaster.color.clone();
+        const lawnTint = M.lawn.color.clone();
+        const soilTint = new THREE.Color(0x2f241a);
         // Surfaces that get baked light (Blender: bounce light + ambient occlusion, see
         // luxury-bake.ts): the architecture's opaque finishes. Each qualifying block is named
         // bk0, bk1, … in creation order when it's made, which the bake data is keyed by.
@@ -233,8 +244,18 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
         // ---------- build story: each piece knows when (story progress 0..1) it arrives ----------
         // rise: grows up from its base · drop: lowers into place from above · grow: scales up
+        // Site equipment and temporary works also leave again (c..d): the arrival in reverse.
         type Kind = "rise" | "drop" | "grow";
-        type Piece = { o: T.Object3D; kind: Kind; a: number; b: number; y: number; h: number };
+        type Piece = {
+          o: T.Object3D;
+          kind: Kind;
+          a: number;
+          b: number;
+          c: number;
+          d: number;
+          y: number;
+          h: number;
+        };
         const pieces: Piece[] = [];
         let phase: { t0: number; t1: number; kind: Kind; items: Piece[] } | null = null;
         const beginPhase = (t0: number, t1: number, kind: Kind) => {
@@ -255,9 +276,13 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         };
         const track = (o: T.Object3D, h: number) => {
           if (!phase) return;
-          const it: Piece = { o, kind: phase.kind, a: 0, b: 1, y: o.position.y, h };
+          const it: Piece = { o, kind: phase.kind, a: 0, b: 1, c: 2, d: 2.01, y: o.position.y, h };
           pieces.push(it);
           phase.items.push(it);
+        };
+        /** Every piece tracked since index `from` leaves again over story progress c..d. */
+        const leave = (from: number, c: number, d: number) => {
+          for (let i = from; i < pieces.length; i++) Object.assign(pieces[i]!, { c, d });
         };
         /** Axis-aligned box from min/max corners. */
         const block = (
@@ -337,7 +362,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               #include <colorspace_fragment>
             }`,
         };
-        const lakeGeo = new THREE.PlaneGeometry(900, 900);
+        // the lake lies in front of the plot (+z); the city's land covers everything behind
+        const lakeGeo = new THREE.PlaneGeometry(1600, 340).translate(0, -175, 0);
         geos.push(lakeGeo);
         const rs = mobile ? 0.3 : 0.45; // reflection resolution: ripples soften it anyway
         const lake = new Reflector(lakeGeo, {
@@ -357,12 +383,14 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const G = 0.55; // ground level above the water
         block(M.stone, -34, 34, -0.6, G - 0.05, 5.6, 6.2, 1.6); // retaining wall at the waterline
         block(M.lawn, -34, 34, -0.6, G - 0.02, -40, 5.6, 4, false);
+        beginPhase(0.72, 0.77, "rise"); // the terrace is paved once the site is cleared
         block(M.travertine, -14, 13, G - 0.02, G + 0.06, -12, 5.6, 1.2); // terrace
+        endPhase();
         block(M.travertine, -14.5, 13.5, G - 0.6, G + 0.07, 5.55, 6.3, 1.2); // coping on the wall
 
         // raised pool on the terrace: thin stone rim around glowing water
         const PT = G + 0.5; // rim top
-        beginPhase(0.56, 0.63, "rise");
+        beginPhase(0.74, 0.8, "rise");
         block(M.travertine, -12.6, -2, G + 0.06, PT, 1.2, 1.4, 1); // back rim
         block(M.travertine, -12.6, -2, G + 0.06, PT, 4.6, 4.8, 1); // front rim
         block(M.travertine, -12.6, -12.4, G + 0.06, PT, 1.4, 4.6, 1);
@@ -372,7 +400,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         endPhase();
 
         // teak jetty with lamps
-        beginPhase(0.58, 0.67, "rise");
+        beginPhase(0.76, 0.83, "rise");
         block(M.deck, 4.8, 7.2, 0.32, 0.45, 6.2, 18, 1.5);
         for (let z = 7.5; z <= 17.5; z += 2.5)
           for (const x of [4.95, 7.05])
@@ -392,7 +420,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         /**
          * Floor-to-ceiling glazing facing +z (or -x/+x) with thin dark mullions. By default a
          * lit "room" plane and furniture silhouettes sit behind it (rooms the camera never
-         * enters); `room: false` leaves the glass clear for a modelled interior.
+         * enters); `room: false` leaves the glass clear for a modelled interior, and
+         * `furnish: false` keeps the lit room and pendants but leaves the furniture to models.
          */
         const glazing = (
           axis: "z" | "x",
@@ -404,6 +433,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           dir: 1 | -1,
           bay = 2.4,
           room = true,
+          furnish = room,
         ) => {
           const len = a1 - a0;
           const n = Math.max(1, Math.round(len / bay));
@@ -447,7 +477,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               scene.add(m);
               track(m, 0.5);
             };
-            if (i % 2 === 0) {
+            if (!furnish) {
+              // pendants only
+            } else if (i % 2 === 0) {
               const s = new THREE.Mesh(boxGeo(1.8, 0.45, 0.8), M.sofa);
               s.position.y = y0 + 0.22;
               if (axis === "x") s.rotation.y = Math.PI / 2;
@@ -465,9 +497,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           }
         };
 
-        // Brick feature wall (left), built course by course from the hero brick: the story's
-        // opening shot is one brick, which multiplies into this wall. Running bond, two
-        // bricks deep, one instanced draw.
+        // Brick feature wall (left), built course by course once the frame is cast. The story's
+        // opening shot is one brick, which multiplies into the first pallet on site and
+        // settles on top of it; the mason takes from that stack. Running bond, two bricks
+        // deep, one instanced draw.
         const WALL = { x0: -10.1, x1: -9.4, z0: -10, z1: 0.4, y0: GF, y1: RF + 0.35 };
         const BL = 0.69, // brick length, height and width (a brick scaled up 3x)
           BH = 0.225,
@@ -506,27 +539,29 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         geos.push(brickGeo);
         const wall = new THREE.InstancedMesh(brickGeo, brickMat, bricks.length);
         wall.castShadow = wall.receiveShadow = true;
-        // the hero brick floats in front of the wall's foot, under a spotlight
+        // the hero brick floats in front of the plot under a spotlight, then settles on the
+        // brick stack (a pallet, 7 x 2 bricks a layer, 6 layers) in the gap left for it
         const HERO = new THREE.Vector3(-6, 2.3, 6);
+        const STACK = new THREE.Vector3(-6, G, 4.4); // pallet centre, on the ground
+        const PAL_H = 0.14;
+        // top layer, middle of the seven columns, back row
+        const HERO_REST = new THREE.Vector3(STACK.x, G + PAL_H + 5.5 * BH, STACK.z + BL / 2);
         const bc = new THREE.Color();
         bricks.forEach((k, i) => {
           const row = Math.round((k.pos.y - WALL.y0) / BH - 0.5);
-          // courses climb from bottom to top between story 0.09 and 0.27
-          k.a = 0.09 + 0.18 * (row / rows) + rnd() * 0.012;
+          // courses climb from bottom to top between story 0.36 and 0.54, taken off the stack
+          k.a = 0.36 + 0.18 * (row / rows) + rnd() * 0.012;
           k.b = k.a + 0.028;
-          k.src
-            .copy(HERO)
-            .add(new THREE.Vector3((rnd() - 0.5) * 3, rnd() * 2.5, (rnd() - 0.5) * 3));
+          k.src.set(
+            STACK.x + (rnd() - 0.5) * 2.2,
+            G + 1.4 + rnd() * 1.4,
+            STACK.z + (rnd() - 0.5) * 1.2,
+          );
           k.rot.setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6));
           // fired clay: every brick a slightly different terracotta
           bc.setHSL(0.035 + rnd() * 0.025, 0.55 + rnd() * 0.15, 0.3 + rnd() * 0.12);
           wall.setColorAt(i, bc);
         });
-        // the first brick is the hero brick itself, landing: no flight of its own
-        const b0 = bricks[0]!;
-        b0.src.copy(b0.pos);
-        b0.a = 0.094;
-        b0.b = 0.096;
         // matrices are animated from story progress, so bounds computed up front are wrong
         wall.frustumCulled = false;
         scene.add(wall);
@@ -537,13 +572,19 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         scene.add(heroBrick);
 
         // ground floor: glass living pavilion with a sliding door bay (the camera walks in
-        // through it), timber-clad box (right), back wall with the study window
-        beginPhase(0.25, 0.36, "rise");
+        // through it), timber-clad box (right), back wall with the study window. These are
+        // the finishes: glass installed, timber cladding fixed and plaster laid over the
+        // block walls (see "the building site" for the frame and masonry underneath).
+        beginPhase(0.6, 0.67, "rise");
         const DOOR = { x0: -2.7, x1: -0.47 };
         glazing("z", -9.4, DOOR.x0, GF, S1, 0, 1, 2.4, false);
         glazing("z", DOOR.x1, 4, GF, S1, 0, 1, 2.4, false);
         block(M.dark, DOOR.x0 - 0.04, DOOR.x1 + 0.04, S1 - 0.08, S1, -0.06, 0.06, 1); // door head
+        endPhase();
+        beginPhase(0.57, 0.63, "rise");
         block(M.wood, 4, 9.5, GF, S1, -10, 0, 1.2);
+        endPhase();
+        beginPhase(0.545, 0.6, "rise");
         const WIN = { x0: -3.4, x1: 1.4, y0: GF + 0.9, y1: S1 - 0.5 };
         block(M.plaster, -9.4, WIN.x0, GF, S1, -10.2, -9.8, 2);
         block(M.plaster, WIN.x1, 9.5, GF, S1, -10.2, -9.8, 2);
@@ -568,7 +609,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             block(M.dark, x0, x1, y0, y1, -0.02, 0.02, 1, false, door);
           door.position.set((DOOR.x0 + DOOR.x1) / 2, GF + h / 2, 0.1);
           scene.add(door);
-          beginPhase(0.3, 0.36, "rise");
+          beginPhase(0.64, 0.68, "rise");
           track(door, h);
           endPhase();
         }
@@ -641,7 +682,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         /** An invisible anchor for a model with no placeholder shape. */
         const spot = (x: number, y: number, z: number) =>
           soft(rbox(0.3, 0.3, 0.3, 0.02), hiddenMat, x, y, z);
-        beginPhase(0.3, 0.37, "rise");
+        beginPhase(0.62, 0.7, "rise");
         // shell: oak floor, timber ceiling, beams, an LED cove along the back wall
         const floorMesh = block(M.deck, -9.4, 4, GF - 0.005, GF + 0.015, -9.8, 0, 1.4, false);
         block(M.wood, -9.4, 4, S1 - 0.06, S1 - 0.01, -9.8, 0, 1.2, false);
@@ -844,7 +885,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         block(M.dark, 3.54, 3.58, GF + 1.0, GF + 2.5, -5.4, -4.2, 1, false);
         endPhase();
         // ---------- someone lives here: the TV on, curtains moving, coffee steaming ----------
-        beginPhase(0.3, 0.37, "rise");
+        beginPhase(0.64, 0.7, "rise");
         // a TV above the fireplace, playing softly: drifting colour fields, the odd scene cut
         block(M.dark, 3.49, 3.55, GF + 1.45, GF + 2.2, -2.67, -1.33, 1);
         const tvMat = new THREE.ShaderMaterial({
@@ -976,7 +1017,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           );
         });
         scene.add(bookMesh);
+        beginPhase(0.64, 0.7, "rise"); // shelved with the rest of the interior
         track(bookMesh, 1);
+        endPhase();
 
         // the laptop on the desk: aluminium base and lid, its screen showing the contact page
         const screenTex = (() => {
@@ -1081,39 +1124,54 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         }
         laptop.position.set(-1.1, GF + 0.78, -8.9);
         scene.add(laptop);
-        beginPhase(0.36, 0.38, "grow");
+        beginPhase(0.69, 0.71, "grow");
         track(laptop, 0.25);
         endPhase();
         const display = lid.getObjectByName("display")!;
         const SCREEN_W = 0.33,
           SCREEN_H = 0.206;
 
-        // first-floor slab: long white cantilever with an LED line under its front edge
-        beginPhase(0.35, 0.41, "drop");
+        // first-floor slab: long white cantilever with an LED line under its front edge.
+        // Cast in place: the concrete fills the propped, steel-fixed deck from below.
+        beginPhase(0.252, 0.29, "rise");
         block(M.plaster, -13, 12.5, S1, FF, -11, 2.6, 2);
+        endPhase();
+        beginPhase(0.62, 0.66, "rise");
         block(M.led, -12.9, 12.4, S1 - 0.03, S1, 2.48, 2.56, 1, false);
         endPhase();
 
-        // first floor: offset glass box with timber fins, shifted right over the terrace
-        beginPhase(0.4, 0.5, "rise");
+        // first floor: offset glass box with timber fins, shifted right over the terrace.
+        // Timber cladding over block walls, then the glass, then the fins.
+        beginPhase(0.58, 0.63, "rise");
         block(M.wood, -9.4, -5, FF, RF, -9, 1.2, 1.2);
-        glazing("z", -5, 11.5, FF, RF, 1.2, 1, 2.1);
+        endPhase();
+        beginPhase(0.6, 0.67, "rise");
+        glazing("z", -5, 11.5, FF, RF, 1.2, 1, 2.1, true, false);
+        endPhase();
+        beginPhase(0.55, 0.6, "rise");
         block(M.plaster, -5, 11.5, FF, RF, -9.2, -8.8, 2);
-        glazing("x", -8.8, 1.2, FF, RF, 11.5, 1); // glass right end, toward the jetty
+        endPhase();
+        beginPhase(0.6, 0.67, "rise");
+        glazing("x", -8.8, 1.2, FF, RF, 11.5, 1, 2.4, true, false); // glass right end, toward the jetty
+        endPhase();
+        beginPhase(0.62, 0.68, "rise");
         for (let x = -4.6; x <= 11.2; x += 0.55)
           block(M.wood, x - 0.05, x + 0.05, FF, RF, 1.35, 1.65, 1);
         endPhase();
 
-        // roof: thin white plate overhanging all round, LED line on its edge
-        beginPhase(0.49, 0.55, "drop");
+        // roof: thin white plate overhanging all round, LED line on its edge (cast like the
+        // first slab, on props standing on the first floor)
+        beginPhase(0.4, 0.44, "rise");
         block(M.plaster, -10, 13.6, RF, RF + 0.35, -10.5, 3, 2);
+        endPhase();
+        beginPhase(0.62, 0.66, "rise");
         block(M.led, -9.9, 13.5, RF - 0.03, RF, 2.88, 2.96, 1, false);
         block(M.led, 13.48, 13.56, RF - 0.03, RF, -10.4, 2.9, 1, false);
         endPhase();
 
         // balcony glass balustrade with a steel handrail, on the slab's front and left edges;
         // recessed downlights in the slab and roof overhangs
-        beginPhase(0.53, 0.58, "rise");
+        beginPhase(0.63, 0.68, "rise");
         const glassRail = (axis: "x" | "z", a0: number, a1: number, at: number) => {
           const len = a1 - a0;
           const pane = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.02), M.glass);
@@ -1137,14 +1195,14 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         endPhase();
 
         // a step from the terrace coping down to the jetty, and a low planter wall
-        beginPhase(0.55, 0.6, "rise");
+        beginPhase(0.74, 0.79, "rise");
         block(M.travertine, 4.6, 7.4, 0.32, 0.53, 6.3, 6.75, 1);
         block(M.stone, 9, 13, G, G + 0.5, 3.6, 4.4, 1.2);
         block(M.hedge, 9.1, 12.9, G + 0.5, G + 0.95, 3.7, 4.3, 1, true);
         endPhase();
 
         // terrace living: two sun loungers facing the lake, a side table, big planters
-        beginPhase(0.6, 0.67, "grow");
+        beginPhase(0.8, 0.86, "grow");
         const lounger = (x: number, z: number) => {
           const l = new THREE.Group();
           const part = (
@@ -1175,7 +1233,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         lounger(1.95, 3.3);
         block(M.oak, 1.0, 1.4, G + 0.06, G + 0.5, 2.3, 2.7, 1); // side table
         endPhase();
-        beginPhase(0.62, 0.68, "rise");
+        beginPhase(0.8, 0.86, "rise");
         swap(spot(-13.45, G + 0.21, 0.6), "potted_plant_02", { floorY: G + 0.06, scale: 1.6 });
         swap(spot(12.55, G + 0.21, 2.1), "potted_plant_02", {
           floorY: G + 0.06,
@@ -1186,7 +1244,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         endPhase();
 
         // path lights along the terrace edge
-        beginPhase(0.62, 0.7, "rise");
+        beginPhase(0.8, 0.87, "rise");
         const bollards: [number, number][] = [];
         for (let x = -13; x <= 12; x += 3.2) bollards.push([x, 5.25]);
         for (const [x, z] of bollards) {
@@ -1271,7 +1329,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           // the uplight itself: a small glowing disc at the trunk
           block(M.lamp, x - 0.12, x + 0.12, G, G + 0.05, z + 0.4, z + 0.64, 1, false);
         };
-        beginPhase(0.66, 0.82, "grow");
+        beginPhase(0.8, 0.93, "grow");
         tree(-17, 2, 1.15);
         tree(-22, -6, 1.3);
         tree(17.5, -3.5, 1.05);
@@ -1291,12 +1349,12 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           scene.add(m);
           track(m, 5.3);
         };
-        beginPhase(0.68, 0.8, "rise");
+        beginPhase(0.82, 0.92, "rise");
         for (let z = -9; z <= 3; z += 2.4) cypress(-25.5, z);
         for (let z = -9; z <= 3; z += 2.4) cypress(23.5, z);
         endPhase();
         // hedges framing the lawn, with real shrub beds in front and at the terrace corners
-        beginPhase(0.64, 0.72, "rise");
+        beginPhase(0.78, 0.86, "rise");
         block(M.hedge, -24, -15, G, G + 1.1, -0.6, 0.6, 1);
         block(M.hedge, 15, 22, G, G + 1.1, -0.6, 0.6, 1);
         const shrubAt = (x: number, z: number, model: string, rotY = 0) =>
@@ -1312,116 +1370,899 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         shrubAt(24.6, 4.6, "shrub_04", 1.3);
         endPhase();
 
-        // ---------- far shore: hills and distant city lights ----------
-        const hillGeo = new THREE.PlaneGeometry(900, 60, 120, 6);
-        const hp = hillGeo.attributes["position"] as T.BufferAttribute;
-        for (let i = 0; i < hp.count; i++) {
-          const x = hp.getX(i),
-            y = hp.getY(i);
-          const top =
-            8 + 9 * Math.sin(x * 0.018) + 5 * Math.sin(x * 0.051 + 1.3) + 2 * Math.sin(x * 0.13);
-          hp.setY(i, y > 0 ? top : y);
-        }
-        hillGeo.computeVertexNormals();
-        geos.push(hillGeo);
-        const hills = new THREE.Mesh(hillGeo, M.hill);
-        hills.position.set(0, 0, -170);
-        scene.add(hills);
-        const behind = hills.clone();
-        behind.position.set(0, 0, 260);
-        behind.rotation.y = Math.PI;
-        scene.add(behind);
-        // city lights scattered along both far shores (one instanced draw)
-        const dotGeo = new THREE.PlaneGeometry(0.5, 0.5);
-        geos.push(dotGeo);
-        const N = mobile ? 500 : 1100;
-        const dots = new THREE.InstancedMesh(dotGeo, M.city, N);
-        const dm = new THREE.Matrix4();
-        const dc = new THREE.Color();
-        const dPos = new THREE.Vector3(),
-          dScl = new THREE.Vector3();
-        const faceIn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-        const faceOut = new THREE.Quaternion();
-        for (let i = 0; i < N; i++) {
-          const far = i < N * 0.65; // far shore ahead; the rest on the shore behind the camera
-          dPos.set(
-            (rnd() - 0.5) * 520,
-            0.6 + Math.pow(rnd(), 2.5) * (far ? 10 : 6),
-            far ? -160 + rnd() * 8 : 252 - rnd() * 8,
-          );
-          dScl.set(1 + rnd(), 1 + rnd(), 1);
-          dm.compose(dPos, far ? faceOut : faceIn, dScl);
-          dots.setMatrixAt(i, dm);
-          dc.setHSL(0.08 + rnd() * 0.05, 0.6, 0.55 + rnd() * 0.35).multiplyScalar(
-            1.5 + rnd() * 2.5,
-          );
-          dots.setColorAt(i, rnd() < 0.12 ? dc.setRGB(2, 2.3, 2.8) : dc);
-        }
-        scene.add(dots);
+        // ---------- the building site: how the villa is actually built ----------
+        // The frame, masonry and temporary works under the finishes above, each timed on the
+        // story: lime marking → footings → plinth beams and plinth → column cages, plywood
+        // shuttering, concrete → slab props, deck, steel mat, pour (floor by floor) → brick
+        // and AAC block walls → plaster, paint, cladding and glass. Small repeated parts are
+        // instanced (one draw per material) and move together with the story.
+        const site = {
+          concrete: std({ color: 0x8e8d89, roughness: 0.92 }),
+          rebar: std({ color: 0x6a3b25, metalness: 0.6, roughness: 0.55 }),
+          ply: std({ color: 0xa8743e, roughness: 0.75 }),
+          prop: std({ color: 0x35659a, metalness: 0.55, roughness: 0.4 }),
+          tube: std({ color: 0xa3a9ae, metalness: 0.85, roughness: 0.35 }),
+          plank: std({ color: 0x86663f, roughness: 0.85 }),
+          paint: std({ color: 0xe8a317, metalness: 0.35, roughness: 0.5 }), // crane yellow
+          lime: std({ color: 0xf4f1e8, roughness: 1 }),
+          block: std({ color: 0xffffff, roughness: 0.95 }), // AAC; each block its own grey
+          sand: std({ color: 0x9c7f55, roughness: 1 }),
+          cabin: std({ color: 0x31516e, metalness: 0.3, roughness: 0.6 }),
+          flood: std({ color: 0x111111, emissive: 0xeef3ff, emissiveIntensity: 0 }),
+          red: new THREE.MeshBasicMaterial({
+            color: new THREE.Color(0xff2a1a).multiplyScalar(4),
+            fog: false,
+          }),
+          office: new THREE.MeshBasicMaterial({
+            color: new THREE.Color(0xffc98a).multiplyScalar(1.4),
+          }),
+        };
+        type TI = {
+          p: T.Vector3; // final centre
+          s: T.Vector3; // size
+          r: T.Quaternion;
+          a: number; // arrives over a..b
+          b: number;
+          c: number; // leaves over c..d
+          d: number;
+          mode: 0 | 1 | 2; // grows from its base (a bar: from its start) · scales up · flies in
+          src?: T.Vector3;
+          spin?: T.Quaternion;
+        };
+        const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+        const Q0 = new THREE.Quaternion();
+        const UP = V(0, 1, 0);
+        const unit = new THREE.BoxGeometry(1, 1, 1);
+        geos.push(unit);
+        /** Box from min/max corners, arriving over story a..b and leaving over c..d. */
+        const tbox = (
+          x0: number,
+          x1: number,
+          y0: number,
+          y1: number,
+          z0: number,
+          z1: number,
+          a: number,
+          b: number,
+          c = 2,
+          d = 2.01,
+          mode: 0 | 1 = 0,
+        ): TI => ({
+          p: V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+          s: V(x1 - x0, y1 - y0, z1 - z0),
+          r: Q0,
+          a,
+          b,
+          c,
+          d,
+          mode,
+        });
+        /** A square bar between two points; it grows out from `from`. */
+        const tbar = (
+          from: T.Vector3,
+          to: T.Vector3,
+          th: number,
+          a: number,
+          b: number,
+          c = 2,
+          d = 2.01,
+        ): TI => {
+          const dir = to.clone().sub(from);
+          const len = dir.length();
+          return {
+            p: from.clone().add(to).multiplyScalar(0.5),
+            s: V(th, len, th),
+            r: new THREE.Quaternion().setFromUnitVectors(UP, dir.divideScalar(len)),
+            a,
+            b,
+            c,
+            d,
+            mode: 0,
+          };
+        };
+        const timedSets: { mesh: T.InstancedMesh; items: TI[] }[] = [];
+        const timed = (
+          geo: T.BufferGeometry,
+          mat: T.Material,
+          items: TI[],
+          shadow = false,
+          color?: (i: number) => T.Color,
+        ) => {
+          const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length));
+          mesh.count = items.length;
+          mesh.castShadow = shadow;
+          mesh.receiveShadow = true;
+          mesh.frustumCulled = false; // the matrices move with the story
+          if (color) items.forEach((_, i) => mesh.setColorAt(i, color(i)));
+          scene.add(mesh);
+          timedSets.push({ mesh, items });
+          return mesh;
+        };
+        const parts = {
+          conc: [] as TI[],
+          rebar: [] as TI[],
+          ties: [] as TI[],
+          ply: [] as TI[],
+          props: [] as TI[],
+          timber: [] as TI[],
+          lime: [] as TI[],
+          tube: [] as TI[],
+          plank: [] as TI[],
+          block: [] as TI[],
+        };
+        const C4: [number, number][] = [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ];
+        // the column grid: every column ends up inside a wall, except the two at the open end
+        // of the cantilever, which stay on show
+        const GF_COLS: [number, number][] = [
+          [-9.75, -9.6], // in the brick wall
+          [-9.75, -4.8],
+          [-9.75, 0.15],
+          [-3.6, -10], // in the back wall, either side of the study window
+          [1.6, -10],
+          [4.2, -9.8], // in the timber-clad block
+          [4.2, -5],
+          [4.2, -0.2],
+          [9.3, -9.8],
+          [9.3, -0.2],
+          [11.2, -9], // under the cantilever's open end, later clad in stone
+          [11.2, 0.9],
+        ];
+        const FF_COLS: [number, number][] = [
+          [-9.75, -9.6],
+          [-9.75, -4.8],
+          [-9.75, 0.15],
+          [-5.2, -8.6],
+          [0.5, -9],
+          [6, -9],
+          [11.2, -9],
+          [11.2, 0.9],
+        ];
 
-        // ---------- signs of life: a boat, traffic on the far shore, a plane ----------
+        // 1. the plot marked out in lime: footprint and column grid lines
+        const limeLines: [number, number, number, number][] = [
+          [-10.7, -10.7, 12, -10.7],
+          [12, -10.7, 12, 1.6],
+          [12, 1.6, -10.7, 1.6],
+          [-10.7, 1.6, -10.7, -10.7],
+          ...[-9.75, -3.6, 1.6, 4.2, 9.3, 11.2].map((x): [number, number, number, number] => [
+            x,
+            -11.4,
+            x,
+            2.3,
+          ]),
+          ...[-10, -4.8, -0.2, 0.9].map((z): [number, number, number, number] => [
+            -11.4,
+            z,
+            12.7,
+            z,
+          ]),
+        ];
+        limeLines.forEach(([x0, z0, x1, z1], i) => {
+          const a = 0.012 + (0.03 * i) / limeLines.length;
+          parts.lime.push(
+            tbar(V(x0, G - 0.02, z0), V(x1, G - 0.02, z1), 0.06, a, a + 0.008, 0.09, 0.1),
+          );
+        });
+
+        // 2. footings (backfilled once cast), plinth beams on the grid lines, the plinth
+        GF_COLS.forEach(([x, z], i) => {
+          const a = 0.035 + (0.035 * i) / GF_COLS.length;
+          parts.conc.push(
+            tbox(x - 0.7, x + 0.7, G - 0.2, G + 0.22, z - 0.7, z + 0.7, a, a + 0.01, 0.098, 0.11),
+          );
+        });
+        const plinthBeams: [number, number, number, number][] = [
+          [-9.75, -9.6, -9.75, 0.15],
+          [-9.75, -10, 9.3, -10],
+          [4.2, -9.8, 4.2, -0.2],
+          [9.3, -9.8, 9.3, -0.2],
+          [-9.75, -0.05, 9.3, -0.05],
+          [9.3, -9.4, 11.2, -9.4],
+          [9.3, 0.35, 11.2, 0.35],
+          [11.2, -9, 11.2, 0.9],
+        ];
+        plinthBeams.forEach(([x0, z0, x1, z1], i) => {
+          const a = 0.07 + (0.02 * i) / plinthBeams.length;
+          parts.conc.push(
+            tbox(x0 - 0.15, x1 + 0.15, G - 0.1, GF - 0.012, z0 - 0.15, z1 + 0.15, a, a + 0.008),
+          );
+        });
+        parts.conc.push(tbox(-10.1, 9.5, G - 0.02, GF - 0.014, -10.2, 0.4, 0.095, 0.115));
+
+        // 3. columns: a steel cage (lapping past the floor above), plywood shuttering, the
+        // pour (the concrete column itself is a villa block, hidden in its box), then struck
+        const tieGeo = new THREE.TorusGeometry(0.19, 0.009, 4, 4)
+          .rotateZ(Math.PI / 4)
+          .rotateX(Math.PI / 2);
+        geos.push(tieGeo);
+        const column = (
+          x: number,
+          z: number,
+          y0: number,
+          y1: number,
+          lap: number,
+          t: number, // cage starts
+          shutter: number, // shuttering in place by
+          strip: number, // shuttering struck from
+          gone: number, // lapping bars cast into the next floor by
+        ) => {
+          for (const [sx, sz] of C4)
+            parts.rebar.push(
+              tbar(
+                V(x + sx * 0.13, y0, z + sz * 0.13),
+                V(x + sx * 0.13, y1 + lap, z + sz * 0.13),
+                0.028,
+                t,
+                t + 0.012,
+                gone,
+                gone + 0.005,
+              ),
+            );
+          for (let y = y0 + 0.15; y < y1 - 0.05; y += 0.2) {
+            const a = t + 0.004 + 0.012 * ((y - y0) / (y1 - y0));
+            parts.ties.push({
+              p: V(x, y, z),
+              s: V(1, 1, 1),
+              r: Q0,
+              a,
+              b: a + 0.003,
+              c: strip,
+              d: strip + 0.004,
+              mode: 1,
+            });
+          }
+          parts.ply.push(
+            tbox(
+              x - 0.27,
+              x + 0.27,
+              y0,
+              y1 - 0.02,
+              z - 0.27,
+              z + 0.27,
+              shutter - 0.012,
+              shutter,
+              strip,
+              strip + 0.012,
+            ),
+          );
+        };
+        GF_COLS.forEach(([x, z], i) => {
+          const o = i / GF_COLS.length;
+          column(
+            x,
+            z,
+            G + 0.1,
+            S1,
+            0.7,
+            0.103 + 0.012 * o,
+            0.146 + 0.008 * o,
+            0.162 + 0.01 * o,
+            0.33,
+          );
+        });
+        beginPhase(0.15, 0.158, "rise");
+        for (const [x, z] of GF_COLS)
+          block(M.plaster, x - 0.2, x + 0.2, G, S1, z - 0.2, z + 0.2, 1.2);
+        endPhase();
+        FF_COLS.forEach(([x, z], i) => {
+          const o = i / FF_COLS.length;
+          column(x, z, FF, RF, 0.3, 0.29 + 0.01 * o, 0.318 + 0.003 * o, 0.334 + 0.008 * o, 0.44);
+        });
+        beginPhase(0.322, 0.33, "rise");
+        for (const [x, z] of FF_COLS)
+          block(M.plaster, x - 0.2, x + 0.2, FF, RF, z - 0.2, z + 0.2, 1.2);
+        endPhase();
+
+        // 4. slabs: props on a 1.5 m grid with timber bearers, a plywood deck laid sheet by
+        // sheet, a steel mat both ways at 300 mm, the pour, and later the props struck
+        type Rect = [number, number, number, number]; // x0 x1 z0 z1
+        const around = (cols: [number, number][]): Rect[] =>
+          cols.map(([x, z]) => [x - 0.45, x + 0.45, z - 0.45, z + 0.45]);
+        const formwork = (
+          slab: Rect,
+          propArea: Rect,
+          base: number, // floor the props stand on
+          S: number, // the slab's soffit
+          clear: Rect[], // keep props out of walls and columns
+          t: number, // props start
+          pour: number, // the steel disappears into the concrete
+          strip: number, // props and deck struck
+        ) => {
+          const [px0, px1, pz0, pz1] = propArea;
+          const nx = Math.round((px1 - px0 - 0.8) / 1.5),
+            nz = Math.round((pz1 - pz0 - 0.8) / 1.5);
+          for (let j = 0; j <= nz; j++) {
+            const z = pz0 + 0.4 + ((pz1 - pz0 - 0.8) * j) / nz;
+            const row = t + 0.022 * (j / nz);
+            for (let i = 0; i <= nx; i++) {
+              const x = px0 + 0.4 + ((px1 - px0 - 0.8) * i) / nx;
+              if (clear.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)) continue;
+              const k = strip + 0.02 * (i / nx);
+              parts.props.push(
+                tbox(
+                  x - 0.03,
+                  x + 0.03,
+                  base,
+                  S - 0.16,
+                  z - 0.03,
+                  z + 0.03,
+                  row,
+                  row + 0.006,
+                  k,
+                  k + 0.008,
+                ),
+              );
+            }
+            parts.timber.push(
+              tbox(
+                px0 + 0.05,
+                px1 - 0.05,
+                S - 0.16,
+                S - 0.04,
+                z - 0.05,
+                z + 0.05,
+                row + 0.004,
+                row + 0.01,
+                strip + 0.012,
+                strip + 0.02,
+              ),
+            );
+          }
+          const [x0, x1, z0, z1] = slab;
+          const deck = t + 0.026;
+          for (let z = z0; z < z1 - 0.01; z += 1.22)
+            for (let x = x0; x < x1 - 0.01; x += 2.44) {
+              const a = deck + 0.016 * ((z - z0) / (z1 - z0)) + 0.004 * ((x - x0) / (x1 - x0));
+              parts.ply.push(
+                tbox(
+                  x + 0.005,
+                  Math.min(x + 2.44, x1) - 0.005,
+                  S - 0.04,
+                  S - 0.004,
+                  z + 0.005,
+                  Math.min(z + 1.22, z1) - 0.005,
+                  a,
+                  a + 0.003,
+                  strip + 0.008,
+                  strip + 0.016,
+                  1,
+                ),
+              );
+            }
+          const steel = deck + 0.022;
+          for (let z = z0 + 0.15; z < z1 - 0.1; z += 0.3) {
+            const a = steel + 0.012 * ((z - z0) / (z1 - z0));
+            parts.rebar.push(
+              tbar(
+                V(x0 + 0.05, S + 0.05, z),
+                V(x1 - 0.05, S + 0.05, z),
+                0.022,
+                a,
+                a + 0.006,
+                pour,
+                pour + 0.004,
+              ),
+            );
+          }
+          for (let x = x0 + 0.15; x < x1 - 0.1; x += 0.3) {
+            const a = steel + 0.012 + 0.012 * ((x - x0) / (x1 - x0));
+            parts.rebar.push(
+              tbar(
+                V(x, S + 0.075, z0 + 0.05),
+                V(x, S + 0.075, z1 - 0.05),
+                0.022,
+                a,
+                a + 0.006,
+                pour,
+                pour + 0.004,
+              ),
+            );
+          }
+        };
+        // walls go in while the lower props are still up: keep the props clear of them
+        const GF_WALLS: Rect[] = [
+          [-9.6, 9.7, -10.45, -9.55], // back wall
+          [-10.35, -9.15, -10.2, 0.6], // brick wall
+          [3.75, 4.45, -10.2, 0.2], // the timber-clad block's walls
+          [9.05, 9.75, -10.2, 0.2],
+          [3.8, 9.7, -0.45, 0.25],
+        ];
+        const FF_WALLS: Rect[] = [
+          [-5.2, 11.7, -9.45, -8.55],
+          [-10.35, -4.75, -10.2, 1.45], // brick wall and the timber-clad box
+        ];
+        formwork(
+          [-13, 12.5, -11, 2.6],
+          [-13, 12.5, -11, 2.6],
+          G,
+          S1,
+          [...around(GF_COLS), ...GF_WALLS],
+          0.18,
+          0.29,
+          0.405,
+        );
+        formwork(
+          [-10, 13.6, -10.5, 3],
+          [-10, 12.3, -10.5, 2.4],
+          FF,
+          RF,
+          [...around(FF_COLS), ...FF_WALLS],
+          0.335,
+          0.44,
+          0.5,
+        );
+
+        // 5. scaffolding along the front and the pool side, a lift at a time as the frame
+        // rises, struck from the top down before the glass goes in
+        const LIFT: [number, number][] = [
+          [0.118, 0.14],
+          [0.15, 0.172],
+          [0.288, 0.308],
+          [0.314, 0.334],
+          [0.338, 0.354],
+        ];
+        const scaffold = (
+          axis: "x" | "z",
+          a0: number,
+          a1: number,
+          inner: number,
+          outer: number,
+          bay: number,
+        ) => {
+          const n = Math.round((a1 - a0) / bay);
+          const at = (u: number, w: number, y: number) => (axis === "x" ? V(u, y, w) : V(w, y, u));
+          const [w0, w1] = inner < outer ? [inner, outer] : [outer, inner];
+          LIFT.forEach(([a, b], L) => {
+            const top = L === LIFT.length - 1; // guard rails only
+            const y0 = G + 2 * L,
+              y1 = top ? G + 9.2 : y0 + 2;
+            const c = 0.585 + (LIFT.length - 1 - L) * 0.012,
+              d = c + 0.012;
+            for (let i = 0; i <= n; i++) {
+              const u = a0 + ((a1 - a0) * i) / n;
+              const ai = a + (b - a - 0.01) * (i / n);
+              for (const w of [inner, outer])
+                parts.tube.push(tbar(at(u, w, y0), at(u, w, y1), 0.05, ai, ai + 0.006, c, d));
+              if (top) continue;
+              parts.tube.push(
+                tbar(at(u, inner, y1), at(u, outer, y1), 0.045, ai + 0.004, ai + 0.008, c, d),
+              );
+              if (i < n && i % 2 === 0) {
+                const u1 = a0 + ((a1 - a0) * (i + 1)) / n;
+                parts.tube.push(
+                  tbar(at(u, outer, y0), at(u1, outer, y1), 0.04, ai + 0.004, ai + 0.009, c, d),
+                );
+              }
+            }
+            const rail = (w: number, y: number, th: number) =>
+              parts.tube.push(tbar(at(a0, w, y), at(a1, w, y), th, b - 0.008, b, c, d));
+            rail(outer, y0 + 1, 0.04);
+            if (top) rail(outer, y1, 0.04);
+            else {
+              rail(inner, y1, 0.05);
+              rail(outer, y1, 0.05);
+              parts.plank.push(
+                axis === "x"
+                  ? tbox(a0, a1, y1 + 0.03, y1 + 0.08, w0 - 0.05, w1 + 0.05, b - 0.006, b, c, d)
+                  : tbox(w0 - 0.05, w1 + 0.05, y1 + 0.03, y1 + 0.08, a0, a1, b - 0.006, b, c, d),
+              );
+            }
+          });
+        };
+        scaffold("x", -14.5, 13.9, 3.4, 4.5, 2);
+        scaffold("z", -11.3, 3.4, -13.4, -14.5, 2.45);
+
+        // 6. masonry: AAC blocks (600 x 200 mm) laid course by course in the walls that get
+        // plastered or clad; each wall's blocks go once its finish covers them
+        const blockCol: T.Color[] = [];
+        const blockWall = (
+          axis: "x" | "z",
+          a0: number,
+          a1: number,
+          at: number,
+          y0: number,
+          y1: number,
+          t0: number,
+          t1: number,
+          gone: number,
+          cols: number[],
+          hole?: Rect, // along0 along1 y0 y1
+        ) => {
+          const L = 0.6,
+            H = 0.2;
+          const rows = Math.floor((y1 - y0) / H);
+          for (let r = 0; r < rows; r++) {
+            const y = y0 + (r + 0.5) * H;
+            for (let u = a0 - (r % 2 ? L / 2 : 0); u < a1 - 0.05; u += L) {
+              const ua = Math.max(u, a0),
+                ub = Math.min(u + L, a1);
+              const m = (ua + ub) / 2;
+              if (ub - ua < 0.12 || cols.some((c) => Math.abs(m - c) < 0.35)) continue;
+              if (hole && m > hole[0] && m < hole[1] && y > hole[2] && y < hole[3]) continue;
+              const a = t0 + (t1 - t0 - 0.008) * (r / rows) + rnd() * 0.004;
+              parts.block.push(
+                axis === "x"
+                  ? tbox(
+                      ua + 0.006,
+                      ub - 0.006,
+                      y - 0.094,
+                      y + 0.094,
+                      at - 0.1,
+                      at + 0.1,
+                      a,
+                      a + 0.005,
+                      gone,
+                      gone + 0.004,
+                      1,
+                    )
+                  : tbox(
+                      at - 0.1,
+                      at + 0.1,
+                      y - 0.094,
+                      y + 0.094,
+                      ua + 0.006,
+                      ub - 0.006,
+                      a,
+                      a + 0.005,
+                      gone,
+                      gone + 0.004,
+                      1,
+                    ),
+              );
+              blockCol.push(new THREE.Color().setHSL(0.09, 0.05, 0.6 + rnd() * 0.1));
+            }
+          }
+        };
+        blockWall(
+          "x",
+          -9.4,
+          9.5,
+          -10,
+          GF,
+          S1,
+          0.38,
+          0.46,
+          0.6,
+          [-3.6, 1.6, 4.2, 9.3],
+          [-3.4, 1.4, GF + 0.9, S1 - 0.5],
+        );
+        blockWall("x", 4, 9.5, -0.1, GF, S1, 0.39, 0.47, 0.63, [4.2, 9.3]);
+        blockWall("z", -10, 0, 9.4, GF, S1, 0.39, 0.47, 0.63, [-9.8, -0.2]);
+        blockWall("z", -10, 0, 4.1, GF, S1, 0.39, 0.47, 0.63, [-9.8, -5, -0.2]);
+        blockWall("x", -5, 11.5, -9, FF, RF, 0.44, 0.52, 0.6, [-5.2, 0.5, 6, 11.2]);
+        blockWall("x", -9.4, -5, 1.1, FF, RF, 0.45, 0.52, 0.63, []);
+        blockWall("z", -9, 1.2, -5.1, FF, RF, 0.45, 0.52, 0.63, [-8.6]);
+
+        // 7. the first delivery: a pallet of bricks the hero brick multiplies into
+        const stack: TI[] = [];
+        const stackCol: T.Color[] = [];
+        for (let l = 0; l < 6; l++)
+          for (let k = 0; k < 7; k++)
+            for (let r = 0; r < 2; r++) {
+              if (l === 5 && k === 3 && r === 1) continue; // the hero brick's own place
+              const a = 0.012 + 0.045 * ((l * 14 + k * 2 + r) / 84);
+              const c = 0.36 + 0.15 * ((5 - l) / 6) + rnd() * 0.01; // taken top layer first
+              stack.push({
+                p: V(STACK.x + (k - 3) * BW, G + PAL_H + (l + 0.5) * BH, STACK.z + (r - 0.5) * BL),
+                s: V(BW - 0.012, BH - 0.012, BL - 0.012),
+                r: Q0,
+                a,
+                b: a + 0.01,
+                c,
+                d: c + 0.006,
+                mode: 2,
+                src: HERO.clone().add(
+                  V((rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.6),
+                ),
+                spin: new THREE.Quaternion().setFromEuler(
+                  new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6),
+                ),
+              });
+              stackCol.push(
+                new THREE.Color().setHSL(
+                  0.035 + rnd() * 0.025,
+                  0.55 + rnd() * 0.15,
+                  0.3 + rnd() * 0.12,
+                ),
+              );
+            }
+        parts.plank.push(
+          tbox(
+            STACK.x - 1.25,
+            STACK.x + 1.25,
+            G,
+            G + PAL_H,
+            STACK.z - 0.75,
+            STACK.z + 0.75,
+            -1,
+            -0.99,
+            0.52,
+            0.53,
+          ),
+        );
+
+        timed(unit, site.concrete, parts.conc, true);
+        timed(unit, site.rebar, parts.rebar);
+        timed(tieGeo, site.rebar, parts.ties);
+        timed(unit, site.ply, parts.ply, true);
+        timed(unit, site.prop, parts.props);
+        timed(unit, site.plank, parts.timber);
+        timed(unit, site.lime, parts.lime);
+        timed(unit, site.tube, parts.tube);
+        timed(unit, site.plank, parts.plank, true);
+        timed(unit, site.block, parts.block, true, (i) => blockCol[i]!);
+        timed(brickGeo, brickMat, stack, true, (i) => stackCol[i]!);
+
+        // 8. the tower crane: lattice mast, a slewing jib with trolley and hook, counterweights.
+        // It works the site (a slow swing, the trolley running, the hook lifting whatever the
+        // stage needs), parks, and is jacked down and taken away before the finishing is done.
+        const CR = { x: 12, z: -16 },
+          MH = G + 15, // slewing ring
+          JL = 32, // jib
+          CJ = 10; // counter-jib
+        const crane = new THREE.Group(),
+          craneMast = new THREE.Group(),
+          craneTop = new THREE.Group();
+        crane.position.set(CR.x, 0, CR.z);
+        craneTop.position.y = MH;
+        crane.add(craneMast, craneTop);
+        scene.add(crane);
+        const craneLattice: T.InstancedMesh[] = [];
+        const lattice = (parent: T.Object3D, bars: [T.Vector3, T.Vector3, number][]) => {
+          const m = new THREE.InstancedMesh(unit, site.paint, bars.length);
+          const mm = new THREE.Matrix4();
+          bars.forEach(([a, b, th], i) => {
+            const it = tbar(a, b, th, 0, 1);
+            m.setMatrixAt(i, mm.compose(it.p, it.r, it.s));
+          });
+          m.computeBoundingSphere();
+          parent.add(m);
+          craneLattice.push(m);
+        };
+        const part = (
+          parent: T.Object3D,
+          mat: T.Material,
+          w: number,
+          h: number,
+          d: number,
+          x: number,
+          y: number,
+          z: number,
+        ) => {
+          const m = new THREE.Mesh(unit, mat);
+          m.scale.set(w, h, d);
+          m.position.set(x, y, z);
+          parent.add(m);
+          return m;
+        };
+        {
+          const mast: [T.Vector3, T.Vector3, number][] = [];
+          const W = 0.8;
+          for (let y = G + 0.9; y < MH - 0.05; y += 2) {
+            const y1 = Math.min(MH, y + 2);
+            for (let k = 0; k < 4; k++) {
+              const [ax, az] = C4[k]!,
+                [bx, bz] = C4[(k + 1) % 4]!;
+              mast.push([V(ax * W, y, az * W), V(ax * W, y1, az * W), 0.12]); // chord
+              mast.push([V(ax * W, y1, az * W), V(bx * W, y1, bz * W), 0.07]); // horizontal
+              mast.push([V(ax * W, y, az * W), V(bx * W, y1, bz * W), 0.06]); // diagonal
+            }
+          }
+          lattice(craneMast, mast);
+          part(craneMast, site.concrete, 4, 1, 4, 0, G + 0.4, 0); // the base
+          const top: [T.Vector3, T.Vector3, number][] = [];
+          for (const [sx, sz] of C4) top.push([V(sx * 0.8, 0.6, sz * 0.8), V(0, 6, 0), 0.1]); // apex
+          const ty = (x: number) => 1.7 - 0.7 * ((x - 0.8) / (JL - 0.8)); // top chord tapers
+          for (const z of [-0.55, 0.55]) top.push([V(0.8, 0.6, z), V(JL, 0.6, z), 0.1]);
+          top.push([V(0.8, ty(0.8), 0), V(JL, ty(JL), 0), 0.1]);
+          for (let x = 0.8; x < JL - 0.1; x += 2) {
+            const x1 = Math.min(JL, x + 2);
+            for (const z of [-0.55, 0.55]) {
+              top.push([V(x, 0.6, z), V(x + 1, ty(x + 1), 0), 0.05]);
+              top.push([V(x + 1, ty(x + 1), 0), V(x1, 0.6, z), 0.05]);
+            }
+            top.push([V(x1, 0.6, -0.55), V(x1, 0.6, 0.55), 0.05]);
+          }
+          for (const z of [-0.65, 0.65]) top.push([V(-0.8, 0.6, z), V(-CJ, 0.6, z), 0.1]);
+          for (let x = -0.8; x > -CJ + 0.5; x -= 1.6)
+            top.push([V(x, 0.6, -0.65), V(x - 1.6, 0.6, 0.65), 0.05]);
+          top.push([V(0, 6, 0), V(20, ty(20), 0), 0.035]); // pendant ties
+          top.push([V(0, 6, 0), V(-CJ + 0.5, 0.7, 0), 0.035]);
+          lattice(craneTop, top);
+          part(craneTop, site.paint, 2.2, 0.6, 2.2, 0, 0.3, 0); // slewing ring
+          part(craneTop, site.paint, 1.5, 1.7, 1.5, 1, 1.35, -1.45); // operator's cab
+          part(craneTop, site.office, 1.2, 0.7, 0.02, 1, 1.7, -0.69); // its lit window
+          part(craneTop, M.dark, 1.3, 0.9, 1.2, -5, 1.05, 0); // hoist winch
+          for (const x of [-8.6, -9.3, -10])
+            part(craneTop, site.concrete, 0.62, 2.2, 1.6, x, -0.3, 0);
+          part(craneTop, site.flood, 0.6, 0.1, 0.4, 12, 0.35, 0); // floodlight under the jib
+        }
+        const trolley = part(craneTop, M.dark, 1.1, 0.35, 1.2, 15, 0.3, 0);
+        const cable = part(craneTop, M.steel, 0.03, 1, 0.03, 15, 0, 0);
+        const hook = new THREE.Group();
+        craneTop.add(hook);
+        part(hook, site.paint, 0.5, 0.6, 0.35, 0, 0.3, 0);
+        part(hook, M.dark, 0.08, 0.35, 0.08, 0, -0.15, 0);
+        // what it's lifting follows the work: column steel, a concrete skip, a pallet of blocks
+        const loadSteel = new THREE.Group(),
+          loadSkip = new THREE.Group(),
+          loadBlocks = new THREE.Group();
+        hook.add(loadSteel, loadSkip, loadBlocks);
+        for (let i = 0; i < 7; i++)
+          part(loadSteel, site.rebar, 0.03, 0.03, 6, (i - 3) * 0.06, -0.6 - (i % 2) * 0.05, 0);
+        part(loadSkip, M.steel, 1, 1.1, 1, 0, -1, 0);
+        part(loadBlocks, site.plank, 1.2, 0.12, 1, 0, -1.2, 0);
+        part(loadBlocks, site.block, 1.1, 0.8, 0.9, 0, -0.75, 0);
+        const craneLights = [V(0, 6.15, 0), V(JL, 1.15, 0), V(-CJ, 1.05, 0)].map((p) =>
+          part(craneTop, site.red, 0.22, 0.22, 0.22, p.x, p.y, p.z),
+        );
+        const craneTick = (qe: number, t: number) => {
+          const gone = ease(win(qe, 0.6, 0.67)); // jacked down and taken away
+          crane.visible = gone < 0.98;
+          if (!crane.visible) return;
+          const park = ease(win(qe, 0.56, 0.6)); // jib swung clear of the house first
+          const work = -2.55 + 0.45 * Math.sin(t * 0.11) + 0.2 * Math.sin(t * 0.29 + 1);
+          craneTop.rotation.y = lerp(work, 0, park);
+          const tx = lerp(15 + 6 * Math.sin(t * 0.19), 4, park);
+          const hy = lerp(-4.5 + 2 * Math.sin(t * 0.23 + 2), -1.6, park); // always above the roof
+          trolley.position.x = tx;
+          hook.position.set(tx, hy, 0);
+          cable.position.set(tx, (0.2 + hy + 0.6) / 2, 0);
+          cable.scale.y = Math.max(0.01, 0.2 - hy - 0.6);
+          loadSteel.visible = qe < 0.3;
+          loadSkip.visible = qe >= 0.3 && qe < 0.45;
+          loadBlocks.visible = qe >= 0.45 && park < 0.5;
+          craneMast.scale.y = 1 - gone * 0.95;
+          craneTop.position.y = MH - gone * (MH + 4);
+          const blink = t % 1.5 < 0.7;
+          for (const l of craneLights) l.visible = blink;
+        };
+
+        // 9. floodlight masts, the site office and the project board, a sand heap: here from
+        // the first night, cleared away for the landscaping
+        const siteFrom = pieces.length;
+        beginPhase(-0.02, -0.01, "rise");
+        const mast = (x: number, z: number, tx: number, tz: number) => {
+          block(M.dark, x - 0.09, x + 0.09, G, G + 9, z - 0.09, z + 0.09, 1, false);
+          const head = new THREE.Group();
+          head.position.set(x, G + 9.2, z);
+          head.lookAt(tx, 2.5, tz);
+          for (const dx of [-0.32, 0.32]) part(head, site.flood, 0.55, 0.38, 0.12, dx, 0, 0);
+          part(head, M.dark, 1.3, 0.06, 0.06, 0, 0, -0.1);
+          scene.add(head);
+          track(head, 0.4);
+        };
+        mast(10.6, 5.2, -2, -4);
+        mast(-14.5, 5, 0, -4);
+        block(site.cabin, -24, -18, G, G + 2.6, -10.2, -7.8, 2);
+        const officeWin = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), site.office);
+        officeWin.position.set(-21.6, G + 1.5, -7.79);
+        scene.add(officeWin);
+        track(officeWin, 0.9);
+        block(M.dark, -19.6, -18.7, G, G + 2.1, -7.83, -7.78, 1, false); // door
+        block(site.flood, -19.35, -18.95, G + 2.25, G + 2.33, -7.8, -7.7, 1, false); // its lamp
+        const signTex = (() => {
+          const c = document.createElement("canvas");
+          c.width = 1024;
+          c.height = 512;
+          const t = new THREE.CanvasTexture(c);
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          const draw = () => {
+            const g = c.getContext("2d")!;
+            g.fillStyle = "#12161a";
+            g.fillRect(0, 0, 1024, 512);
+            g.strokeStyle = "#c89d66";
+            g.lineWidth = 10;
+            g.strokeRect(26, 26, 972, 460);
+            g.textAlign = "center";
+            g.fillStyle = "#c89d66";
+            g.font = '600 92px "Fraunces", Georgia, serif';
+            g.fillText("Vinod Constructions", 512, 210);
+            g.fillStyle = "#f4f1ec";
+            g.font = '600 36px "Manrope", system-ui, sans-serif';
+            g.fillText("PRIVATE RESIDENCE  ·  WORK IN PROGRESS", 512, 300);
+            g.fillStyle = "#b5b0a8";
+            g.font = '500 32px "Manrope", system-ui, sans-serif';
+            g.fillText("Hyderabad  ·  Telangana", 512, 380);
+            t.needsUpdate = true;
+          };
+          draw();
+          document.fonts?.ready.then(() => !disposed && draw()).catch(() => {});
+          return t;
+        })();
+        const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+        signMat.color.setScalar(0.8); // lit by its lamp, but under the bloom threshold
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.6), signMat);
+        sign.position.set(7.5, G + 2.15, 5.02);
+        scene.add(sign);
+        track(sign, 1.6);
+        block(M.dark, 5.85, 9.15, G + 1.3, G + 3, 4.95, 5.0, 1, false); // backing board
+        for (const x of [6.1, 8.9])
+          block(M.dark, x - 0.05, x + 0.05, G, G + 3, 4.88, 4.95, 1, false);
+        block(site.flood, 6.6, 8.4, G + 3.02, G + 3.08, 5.0, 5.12, 1, false); // its lamp
+        soft(new THREE.ConeGeometry(1.7, 1, 24), site.sand, -17.5, G + 0.5, 2.8);
+        endPhase();
+        leave(siteFrom, 0.7, 0.75);
+
+        // ---------- the villa, more complete: stone piers, a lived-in upper floor, a boundary ----------
+        // the two columns left on show under the cantilever's open end, clad in stone
+        beginPhase(0.58, 0.62, "rise");
+        for (const z of [-9, 0.9])
+          block(M.stone, 11.2 - 0.27, 11.2 + 0.27, G, S1, z - 0.27, z + 0.27, 1.2);
+        endPhase();
+        // upstairs, behind the glass and fins: an oak floor and a warm cove light along the
+        // glazing, then a bedroom and a lounge furnished with the same real models as below
+        beginPhase(0.63, 0.68, "rise");
+        block(M.oak, -5, 11.45, FF, FF + 0.02, -8.8, 1.15, 1.4, false);
+        block(M.led, -4.9, 11.3, RF - 0.1, RF - 0.07, 0.93, 1.03, 1, false);
+        endPhase();
+        beginPhase(0.64, 0.7, "rise");
+        const duvet = std({ color: 0x5f6b73, roughness: 1 });
+        interiorMats.push(duvet);
+        soft(rbox(2.6, 1.15, 0.1, 0.03), leather, -2, FF + 0.62, -1.88); // headboard
+        soft(rbox(2, 0.3, 2.15, 0.04), M.oak, -2, FF + 0.15, -0.75); // bed
+        soft(rbox(1.92, 0.22, 2.06, 0.08), M.sofa, -2, FF + 0.41, -0.75); // mattress
+        soft(rbox(2.02, 0.08, 1.35, 0.04), duvet, -2, FF + 0.55, -0.25); // throw
+        for (const x of [-2.48, -1.52])
+          soft(rbox(0.72, 0.16, 0.4, 0.07), M.sofa, x, FF + 0.6, -1.55);
+        for (const x of [-3.6, -0.4]) {
+          soft(rbox(0.5, 0.5, 0.42, 0.03), M.oak, x, FF + 0.25, -1.62); // bedside table
+          soft(new THREE.CylinderGeometry(0.11, 0.15, 0.24, 18), lampShade, x, FF + 0.74, -1.62);
+        }
+        swap(spot(1.2, FF + 0.35, -1.1), "modern_arm_chair_01", { floorY: FF, rotY: -0.5 });
+        swap(spot(2.5, FF + 0.15, -1.55), "potted_plant_04", { floorY: FF, scale: 1.2 });
+        swap(spot(6.3, FF + 0.21, -1.45), "sofa_03", { floorY: FF });
+        swap(spot(6.3, FF + 0.16, -0.3), "modern_coffee_table_01", { floorY: FF });
+        swap(spot(4.45, FF + 0.35, -0.55), "modern_arm_chair_01", {
+          floorY: FF,
+          rotY: Math.PI / 2,
+        });
+        swap(spot(7.95, FF + 0.15, -1.55), "potted_plant_02", { floorY: FF });
+        endPhase();
+        // a boundary wall round the plot (stone base, rendered top, wall lights), a paved drive
+        // from the gate at the back to the covered porch under the cantilever
+        beginPhase(0.74, 0.8, "rise");
+        for (const [x0, x1] of [
+          [-34.3, -33.9],
+          [33.9, 34.3],
+        ] as const) {
+          block(M.stone, x0, x1, G, G + 0.7, -40.3, 4.8, 1.2);
+          block(M.plaster, x0, x1, G + 0.7, G + 2.05, -40.3, 4.8, 2);
+        }
+        for (const [x0, x1] of [
+          [-34.3, 9.8],
+          [14.2, 34.3],
+        ] as const) {
+          block(M.stone, x0, x1, G, G + 0.7, -40.3, -39.9, 1.2);
+          block(M.plaster, x0, x1, G + 0.7, G + 2.05, -40.3, -39.9, 2);
+        }
+        block(M.travertine, 10.2, 13.8, G - 0.02, G + 0.045, -39.9, -11, 1.2); // the drive
+        endPhase();
+        beginPhase(0.78, 0.84, "rise");
+        for (let z = -37; z <= 3; z += 6)
+          for (const x of [-33.85, 33.85])
+            block(M.lamp, x - 0.05, x + 0.05, G + 1.5, G + 1.62, z - 0.1, z + 0.1, 1, false);
+        for (let x = 10; x < 14.1; x += 0.22)
+          block(M.dark, x - 0.05, x + 0.05, G, G + 1.9, -40.2, -40, 1, false); // the gate
+        endPhase();
+
+        // ---------- signs of life: a plane crossing the sky ----------
         const glowMat = (c: number, k: number) => {
           const m = new THREE.MeshBasicMaterial({ color: c, fog: false });
           m.color.multiplyScalar(k); // HDR, so it blooms
           return m;
         };
-        const lifeMats = [
-          glowMat(0xffd2a0, 2.5), // boat windows
-          glowMat(0xff2a2a, 3), // port / plane
-          glowMat(0x2aff6a, 3), // starboard
-          glowMat(0xffffff, 3.5), // mast / headlights
-          glowMat(0xff3b2e, 2.2), // taillights
-        ] as const;
-        const [winGlow, red, green, white, tail] = lifeMats;
-        const boat = new THREE.Group();
-        {
-          const hull = new THREE.Mesh(rbox(7, 0.9, 2.2, 0.35), M.dark);
-          hull.position.y = 0.2;
-          const cabin = new THREE.Mesh(rbox(3, 1.1, 1.7, 0.12), M.plaster);
-          cabin.position.set(-0.6, 1.1, 0);
-          const strip = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.28, 1.74), winGlow);
-          strip.position.set(-0.6, 1.2, 0);
-          const mast = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), white);
-          mast.position.set(-0.6, 2.4, 0);
-          const port = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), red);
-          port.position.set(1.6, 0.75, 1.1);
-          const stbd = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), green);
-          stbd.position.set(1.6, 0.75, -1.1);
-          for (const m of [strip, mast, port, stbd]) geos.push(m.geometry);
-          boat.add(hull, cabin, strip, mast, port, stbd);
-          scene.add(boat);
-        }
-        // traffic: headlights one way, taillights the other, along the far-shore road
-        const CARS = mobile ? 14 : 24;
-        const carGeo = new THREE.PlaneGeometry(0.7, 0.35);
-        geos.push(carGeo);
-        const heads = new THREE.InstancedMesh(carGeo, white, CARS);
-        const tails = new THREE.InstancedMesh(carGeo, tail, CARS);
-        heads.frustumCulled = tails.frustumCulled = false;
-        const carSeed: [number, number][] = Array.from({ length: CARS * 2 }, () => [
-          rnd() * 520,
-          7 + rnd() * 6,
-        ]);
-        scene.add(heads, tails);
-        // a plane crossing the sky, blinking
+        const red = glowMat(0xff2a2a, 3);
         const plane = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), red);
         geos.push(plane.geometry);
         scene.add(plane);
-        const carM = new THREE.Matrix4();
         const life = (t: number) => {
-          // the boat crosses behind the villa every few minutes, bobbing on the water
-          const bx = ((t * 2.2) % 420) - 210;
-          boat.position.set(bx, 0.05 + Math.sin(t * 0.8) * 0.06, -88);
-          boat.rotation.set(Math.sin(t * 0.6) * 0.02, 0, Math.sin(t * 0.9) * 0.025);
-          for (let i = 0; i < CARS; i++) {
-            const [o, v] = carSeed[i]!;
-            carM.makeTranslation(((o + t * v) % 520) - 260, 1.1, -149);
-            heads.setMatrixAt(i, carM);
-            const [o2, v2] = carSeed[CARS + i]!;
-            carM.makeTranslation(260 - ((o2 + t * v2) % 520), 1.1, -149.6);
-            tails.setMatrixAt(i, carM);
-          }
-          heads.instanceMatrix.needsUpdate = tails.instanceMatrix.needsUpdate = true;
           plane.position.set(((t * 9) % 900) - 450, 95, -320);
           plane.visible = t % 1.4 < 0.12; // a short blink every 1.4 s
           // the night sky turns, slowly
@@ -1505,6 +2346,440 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           blink: 0,
         });
 
+        // ---------- the city around the lakefront plot ----------
+        // A street grid behind and beside the villa: blocks of lit apartment and office towers
+        // (one instanced draw; windows, shopfronts and crowns are drawn in the shader), road
+        // and lamp-pool glow on the ground, streetlights and traffic as GPU-animated points, a
+        // promenade along the water either side of the plot, and the warm glow a city throws
+        // on its night sky. Distance fades into a warm haze rather than into black.
+        const cityMats: T.Material[] = [];
+        const cityInst: T.InstancedMesh[] = [];
+        const uHaze = { value: new THREE.Color(0.016, 0.013, 0.012) };
+        const hazeChunk = /* glsl */ `
+          float hzD = length(vCityW - cameraPosition);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, (1.0 - exp(-hzD * 0.0042)) * 0.86);`;
+        const cityVert = (sh: { vertexShader: string }) => {
+          sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vCityW;")
+            .replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+              #ifdef USE_INSTANCING
+                vCityW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+              #else
+                vCityW = (modelMatrix * vec4(position, 1.0)).xyz;
+              #endif`,
+            );
+        };
+        const XR = (k: number) => 40 + 48 * k; // streets running back from the lake, at ±x
+        const ZR = (k: number) => -50 - 44 * k; // cross streets
+        const KX = mobile ? 6 : 10,
+          KZ = mobile ? 6 : 10;
+        type Bld = [x: number, z: number, w: number, d: number, h: number, office: number];
+        const blds: Bld[] = [];
+        // two downtown clusters far back: towers climb toward them
+        const cbd = (x: number, z: number) =>
+          130 * Math.exp(-(((x + 90) / 160) ** 2) - ((z + 420) / 110) ** 2) +
+          100 * Math.exp(-(((x - 230) / 120) ** 2) - ((z + 340) / 90) ** 2);
+        /** Lots along a block, one building each, set back by a random amount. */
+        const fill = (x0: number, x1: number, z0: number, z1: number, hMax: number) => {
+          for (let x = x0; x < x1 - 8;) {
+            const lw = Math.min(x1 - x, 12 + rnd() * 16);
+            const w = lw * (0.62 + rnd() * 0.28),
+              d = (z1 - z0) * (0.42 + rnd() * 0.5);
+            const cx = x + lw / 2,
+              cz = z0 + d / 2 + rnd() * (z1 - z0 - d);
+            const c = cbd(cx, cz);
+            const h = Math.min(
+              hMax,
+              (9 + rnd() * 24 + c * (0.35 + rnd() * 0.65)) * (rnd() < 0.07 ? 1.7 : 1),
+            );
+            blds.push([cx, cz, w, d, h, rnd() < 0.3 + Math.min(0.5, c / 140) ? 1 : 0]);
+            x += lw;
+          }
+        };
+        const strips: [number, number][] = [[-XR(0), XR(0)]];
+        for (let k = 0; k < KX; k++) strips.push([XR(k), XR(k + 1)], [-XR(k + 1), -XR(k)]);
+        for (const [xa, xb] of strips) {
+          const central = xa === -XR(0);
+          const beside = Math.abs(xa) === XR(0) || Math.abs(xb) === XR(0);
+          // the lakefront row beside the plot (the plot itself has the water to itself)
+          if (!central) fill(xa + 6, xb - 6, ZR(0) + 6, -8, beside ? 22 : 40);
+          for (let j = 0; j < KZ; j++) {
+            const behindVilla = central && j === 0; // low-rise, so the villa keeps the skyline
+            if (!behindVilla && rnd() < 0.06) continue; // a park
+            fill(xa + 6, xb - 6, ZR(j + 1) + 6, ZR(j) - 6, behindVilla ? 13 : 400);
+          }
+        }
+        // the far shore across the lake: seen in the reflections and when looking around
+        for (let x = -560; x < 560;) {
+          const w = 10 + rnd() * 16;
+          blds.push([
+            x + w / 2,
+            342 + rnd() * 110,
+            w,
+            10 + rnd() * 14,
+            10 + rnd() * 40 + 70 * Math.exp(-(((x - 60) / 170) ** 2)) * rnd(),
+            rnd() < 0.4 ? 1 : 0,
+          ]);
+          x += w + 3 + rnd() * 12;
+        }
+
+        const towerGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+        geos.push(towerGeo);
+        const towerMat = std({ color: 0xffffff, roughness: 0.6, metalness: 0.3 });
+        towerMat.fog = false;
+        towerMat.onBeforeCompile = (sh) => {
+          sh.uniforms["uTime"] = uTime;
+          sh.uniforms["uHaze"] = uHaze;
+          cityVert(sh);
+          sh.vertexShader = sh.vertexShader
+            .replace(
+              "#include <common>",
+              `#include <common>
+              attribute vec4 aB;
+              varying vec3 vLp;
+              varying vec3 vON;
+              varying vec4 vB;
+              varying float vTall;`,
+            )
+            .replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+              vec3 tsc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+              vLp = position * tsc;
+              vON = normal;
+              vB = aB;
+              vTall = tsc.y;`,
+            );
+          sh.fragmentShader = sh.fragmentShader
+            .replace(
+              "#include <common>",
+              `#include <common>
+              uniform float uTime;
+              uniform vec3 uHaze;
+              varying vec3 vCityW;
+              varying vec3 vLp;
+              varying vec3 vON;
+              varying vec4 vB; // seed, office, share of windows lit, lit crown
+              varying float vTall;
+              float cH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
+            )
+            .replace(
+              "#include <emissivemap_fragment>",
+              `#include <emissivemap_fragment>
+              {
+                float side = 1.0 - step(0.5, abs(vON.y));
+                float off = vB.y;
+                float along = abs(vON.x) > 0.5 ? vLp.z : vLp.x;
+                // window grid in metres: homes have smaller windows and lower floors than offices
+                vec2 cs = vec2(mix(1.8, 2.7, off), mix(3.1, 3.8, off));
+                vec2 g = vec2(along + vB.x * 37.0, vLp.y - 4.4) / cs;
+                vec2 cell = floor(g), f = fract(g), fw = fwidth(g);
+                vec2 lo = vec2(mix(0.17, 0.05, off), 0.24), hi = vec2(1.0 - lo.x, mix(0.84, 0.93, off));
+                vec2 m2 = smoothstep(lo - fw, lo + fw, f) * (1.0 - smoothstep(hi - fw, hi + fw, f));
+                float rows = step(0.0, g.y) * step(vLp.y, vTall - 1.4);
+                float mask = m2.x * m2.y * side * rows;
+                float hs = cH(cell + vB.x * 91.3 + vON.xz * 17.0);
+                float lit = step(hs, vB.z);
+                // now and then someone switches a light on or off
+                lit = abs(lit - step(0.993, cH(cell * 1.7 + floor(uTime * 0.05 + hs * 9.0))));
+                float pick = cH(cell + 3.7);
+                vec3 wc = pick < 0.5 ? vec3(1.0, 0.66, 0.36) : pick < 0.82 ? vec3(1.0, 0.84, 0.6) : vec3(0.7, 0.82, 1.0);
+                wc = mix(wc, vec3(0.8, 0.9, 1.0), off * 0.55);
+                vec3 glow = wc * (0.55 + 0.9 * cH(cell + 9.1)) * lit * mask;
+                // far away the grid is finer than a pixel: show its average glow (no shimmer)
+                float far = smoothstep(0.3, 0.7, max(fw.x, fw.y));
+                vec3 avg = mix(vec3(1.0, 0.76, 0.5), vec3(0.82, 0.9, 1.0), off) * vB.z * 0.42 * side * rows;
+                glow = mix(glow, avg, far);
+                diffuseColor.rgb *= 1.0 - 0.6 * mask * (1.0 - far);
+                // street level: lit shopfronts and lobbies
+                float shop = side * step(0.5, vLp.y) * step(vLp.y, 3.4)
+                  * (0.35 + 0.65 * cH(vec2(floor((along + vB.x * 50.0) / 5.0), vB.x)));
+                // some towers wear a lit crown
+                float crown = vB.w * side * smoothstep(vTall - 2.8, vTall - 2.6, vLp.y)
+                  * (1.0 - smoothstep(vTall - 1.0, vTall - 0.8, vLp.y));
+                totalEmissiveRadiance += glow * 1.5 + shop * vec3(1.0, 0.72, 0.42) * 0.9
+                  + crown * mix(vec3(1.0, 0.78, 0.45), vec3(0.6, 0.85, 1.0), off) * 2.2;
+              }`,
+            )
+            .replace("#include <fog_fragment>", hazeChunk);
+        };
+        towerMat.customProgramCacheKey = () => "city-towers";
+        cityMats.push(towerMat);
+        const towers = new THREE.InstancedMesh(towerGeo, towerMat, blds.length);
+        const bAttr = new Float32Array(blds.length * 4);
+        {
+          const m = new THREE.Matrix4(),
+            c = new THREE.Color(),
+            pos = new THREE.Vector3(),
+            scl = new THREE.Vector3(),
+            q = new THREE.Quaternion();
+          blds.forEach(([x, z, w, d, h, office], i) => {
+            towers.setMatrixAt(i, m.compose(pos.set(x, G - 0.05, z), q, scl.set(w, h, d)));
+            towers.setColorAt(
+              i,
+              c.setHSL(office ? 0.58 : 0.07, office ? 0.15 : 0.1, 0.06 + rnd() * 0.08),
+            );
+            bAttr.set(
+              [
+                rnd(),
+                office,
+                office ? 0.25 + rnd() * 0.3 : 0.3 + rnd() * 0.3,
+                h > 55 && rnd() < 0.6 ? 1 : 0,
+              ],
+              i * 4,
+            );
+          });
+        }
+        towerGeo.setAttribute("aB", new THREE.InstancedBufferAttribute(bAttr, 4));
+        towers.computeBoundingSphere();
+        scene.add(towers);
+        cityInst.push(towers);
+
+        // the ground: dark asphalt and earth, streets a shade darker, pools of lamplight along
+        // them, and the lit promenade by the water
+        const groundMat = std({ color: 0x0f1114, roughness: 0.9 });
+        groundMat.fog = false;
+        groundMat.onBeforeCompile = (sh) => {
+          sh.uniforms["uHaze"] = uHaze;
+          cityVert(sh);
+          sh.fragmentShader = sh.fragmentShader
+            .replace(
+              "#include <common>",
+              "#include <common>\nuniform vec3 uHaze;\nvarying vec3 vCityW;",
+            )
+            .replace(
+              "#include <emissivemap_fragment>",
+              `#include <emissivemap_fragment>
+              {
+                vec2 p = vCityW.xz;
+                float ax = abs(p.x);
+                float plot = step(ax, 36.0) * step(-46.0, p.y); // the villa's own grounds
+                float dz = abs(mod(p.y + 72.0, 44.0) - 22.0); // to the nearest cross street
+                float dx = abs(mod(ax - 16.0, 48.0) - 24.0); // to the nearest street running back
+                float zs = step(p.y, -28.0), xs = step(16.0, ax) * step(p.y, 0.0);
+                float road = max(zs * (1.0 - smoothstep(4.5, 5.5, dz)), xs * (1.0 - smoothstep(4.5, 5.5, dx)));
+                float lampZ = exp(-pow(mod(p.x, 24.0) - 12.0, 2.0) / 30.0);
+                float lampX = exp(-pow(mod(p.y, 24.0) - 12.0, 2.0) / 30.0);
+                float pool = zs * exp(-dz * dz / 40.0) * (0.3 + 0.7 * lampZ)
+                  + xs * exp(-dx * dx / 40.0) * (0.3 + 0.7 * lampX);
+                float prom = step(36.0, ax) * step(-4.0, p.y) * step(p.y, 5.7);
+                float promLamp = exp(-pow(mod(p.x, 14.0) - 7.0, 2.0) / 5.0) * exp(-pow(p.y - 4.4, 2.0) / 6.0);
+                diffuseColor.rgb *= mix(1.0, 0.55, road) * mix(1.0, 2.2, prom);
+                totalEmissiveRadiance += (vec3(1.0, 0.62, 0.3) * pool * 0.1
+                  + vec3(1.0, 0.82, 0.58) * promLamp * 0.35 * prom) * (1.0 - plot);
+              }`,
+            )
+            .replace("#include <fog_fragment>", hazeChunk);
+        };
+        groundMat.customProgramCacheKey = () => "city-ground";
+        cityMats.push(groundMat);
+        for (const g of [
+          new THREE.PlaneGeometry(1700, 900)
+            .rotateX(-Math.PI / 2)
+            .translate(0, G - 0.04, 5.6 - 450),
+          new THREE.PlaneGeometry(1700, 420).rotateX(-Math.PI / 2).translate(0, G - 0.04, 540),
+        ]) {
+          geos.push(g);
+          const m = new THREE.Mesh(g, groundMat);
+          m.receiveShadow = true;
+          scene.add(m);
+        }
+
+        // the lakefront either side of the plot: embankment, coping, railing, lamp posts
+        for (const [x0, x1] of [
+          [-850, -34],
+          [34, 850],
+        ] as const) {
+          block(M.stone, x0, x1, -0.6, G - 0.05, 5.6, 6.2, 1.6, false);
+          block(M.travertine, x0, x1, G - 0.6, G + 0.07, 5.55, 6.3, 1.2, false);
+          for (const y of [G + 0.55, G + 1.05])
+            block(M.steel, x0, x1, y, y + 0.04, 5.9, 5.94, 1, false);
+        }
+        const cityLamp = new THREE.MeshBasicMaterial({ color: 0xffd9a8, fog: false });
+        cityLamp.color.multiplyScalar(3);
+        cityMats.push(cityLamp);
+        {
+          const post: T.Matrix4[] = [],
+            pole: T.Matrix4[] = [],
+            head: T.Matrix4[] = [];
+          const mk = (x: number, y: number, z: number, w: number, h: number, d: number) =>
+            new THREE.Matrix4().compose(V(x, y, z), Q0, V(w, h, d));
+          for (const s of [-1, 1]) {
+            for (let x = 36; x < 320; x += 2.5)
+              post.push(mk(s * x, G + 0.55, 5.92, 0.05, 1.1, 0.05));
+            for (let x = 49; x < 820; x += 14) {
+              pole.push(mk(s * x, G + 2.1, 4.4, 0.1, 4.2, 0.1));
+              head.push(mk(s * x, G + 4.25, 4.4, 0.42, 0.1, 0.42));
+            }
+          }
+          for (const [mat, list] of [
+            [M.steel, post],
+            [M.dark, pole],
+            [cityLamp, head],
+          ] as const) {
+            const m = new THREE.InstancedMesh(unit, mat, list.length);
+            list.forEach((x, i) => m.setMatrixAt(i, x));
+            m.computeBoundingSphere();
+            scene.add(m);
+            cityInst.push(m);
+          }
+        }
+
+        // streetlights, promenade lamp halos and aviation lights: soft points, sized in
+        // metres but never under a pixel and a half, dimmer through the haze
+        const lp: number[] = [],
+          lc: number[] = [],
+          ls: number[] = [];
+        type RGB = [number, number, number];
+        const SODIUM: RGB = [2.4, 1.25, 0.45],
+          LED: RGB = [2.1, 2.2, 2.4];
+        const pt = (x: number, y: number, z: number, c: RGB, s: number, blink = 0) => {
+          lp.push(x, y, z);
+          lc.push(c[0], c[1], c[2], blink);
+          ls.push(s);
+        };
+        for (let j = 0; j <= KZ; j++)
+          for (let x = 12 - 24 * Math.ceil(XR(KX) / 24); x <= XR(KX); x += 24)
+            for (const o of [-5.5, 5.5]) pt(x, G + 7, ZR(j) + o, j % 2 ? LED : SODIUM, 0.6);
+        for (let k = 0; k <= KX; k++)
+          for (const s of [-1, 1])
+            for (let z = -12; z >= ZR(KZ); z -= 24)
+              for (const o of [-5.5, 5.5]) pt(s * XR(k) + o, G + 7, z, k % 2 ? SODIUM : LED, 0.6);
+        for (const s of [-1, 1])
+          for (let x = 49; x < 820; x += 14) pt(s * x, G + 4.15, 4.4, [2.6, 2.0, 1.3], 0.7);
+        for (let x = -560; x < 560; x += 18) pt(x, G + 4, 336, SODIUM, 0.7); // far-shore road
+        for (const [x, z, , , h] of blds) if (h > 60) pt(x, G + h + 0.6, z, [4, 0.25, 0.15], 1, 1);
+        const pointMat = new THREE.ShaderMaterial({
+          uniforms: { uTime, uScale: pScale },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: /* glsl */ `
+            uniform float uTime, uScale;
+            attribute vec4 aC;
+            attribute float aS;
+            varying vec3 vC;
+            void main() {
+              vec4 mv = modelViewMatrix * vec4(position, 1.0);
+              gl_Position = projectionMatrix * mv;
+              float d = -mv.z;
+              gl_PointSize = clamp(aS * uScale / d, 1.5, 24.0);
+              float blink = aC.w > 0.5 ? step(0.5, fract(uTime * 0.55 + position.x * 0.0131)) : 1.0;
+              vC = aC.rgb * blink * mix(1.0, 0.3, 1.0 - exp(-d * 0.0035));
+            }`,
+          fragmentShader: /* glsl */ `
+            varying vec3 vC;
+            void main() {
+              float a = smoothstep(0.5, 0.05, length(gl_PointCoord - 0.5));
+              gl_FragColor = vec4(vC * a, a);
+            }`,
+        });
+        cityMats.push(pointMat);
+        {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3));
+          g.setAttribute("aC", new THREE.Float32BufferAttribute(lc, 4));
+          g.setAttribute("aS", new THREE.Float32BufferAttribute(ls, 1));
+          geos.push(g);
+          const pts = new THREE.Points(g, pointMat);
+          pts.frustumCulled = false;
+          scene.add(pts);
+        }
+        // traffic: headlights toward you, taillights away, moved along the streets on the GPU
+        const cp: number[] = [],
+          cdir: number[] = [],
+          cmove: number[] = [],
+          ccol: number[] = [];
+        const HEAD: RGB = [2.6, 2.4, 2.1],
+          TAIL: RGB = [2.6, 0.22, 0.1];
+        const lane = (x0: number, z0: number, dx: number, dz: number, len: number, c: RGB) => {
+          const n = Math.max(1, Math.round(len / 42));
+          for (let i = 0; i < n; i++) {
+            cp.push(x0, G + 0.75, z0);
+            cdir.push(dx, 0, dz);
+            cmove.push(len, 8 + rnd() * 7, rnd() * len);
+            ccol.push(...c);
+          }
+        };
+        for (let j = 0; j < Math.min(KZ, 6); j++) {
+          const len = 2 * XR(KX);
+          lane(-XR(KX), ZR(j) - 1.6, 1, 0, len, HEAD);
+          lane(XR(KX), ZR(j) + 1.6, -1, 0, len, TAIL);
+        }
+        for (let k = 0; k < Math.min(KX, 5); k++)
+          for (const s of [-1, 1]) {
+            lane(s * XR(k) - 1.6, ZR(KZ), 0, 1, -ZR(KZ), HEAD);
+            lane(s * XR(k) + 1.6, 0, 0, -1, -ZR(KZ), TAIL);
+          }
+        const carMat = new THREE.ShaderMaterial({
+          uniforms: { uTime, uScale: pScale },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: /* glsl */ `
+            uniform float uTime, uScale;
+            attribute vec3 aDir;
+            attribute vec3 aMove; // route length, speed, start offset
+            attribute vec3 aCol;
+            varying vec3 vC;
+            void main() {
+              vec3 p = position + aDir * mod(aMove.z + uTime * aMove.y, aMove.x);
+              vec4 mv = modelViewMatrix * vec4(p, 1.0);
+              gl_Position = projectionMatrix * mv;
+              float d = -mv.z;
+              gl_PointSize = clamp(0.55 * uScale / d, 1.4, 16.0);
+              vC = aCol * mix(1.0, 0.3, 1.0 - exp(-d * 0.0035));
+            }`,
+          fragmentShader: /* glsl */ `
+            varying vec3 vC;
+            void main() {
+              float a = smoothstep(0.5, 0.05, length(gl_PointCoord - 0.5));
+              gl_FragColor = vec4(vC * a, a);
+            }`,
+        });
+        cityMats.push(carMat);
+        {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(cp, 3));
+          g.setAttribute("aDir", new THREE.Float32BufferAttribute(cdir, 3));
+          g.setAttribute("aMove", new THREE.Float32BufferAttribute(cmove, 3));
+          g.setAttribute("aCol", new THREE.Float32BufferAttribute(ccol, 3));
+          geos.push(g);
+          const cars = new THREE.Points(g, carMat);
+          cars.frustumCulled = false;
+          scene.add(cars);
+        }
+        // the city's glow on the low sky, warmest over the city side
+        const domeMat = new THREE.ShaderMaterial({
+          uniforms: { uGlow: { value: new THREE.Color(0.11, 0.055, 0.026) } },
+          side: THREE.BackSide,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: /* glsl */ `
+            varying vec3 vW;
+            void main() {
+              vW = (modelMatrix * vec4(position, 1.0)).xyz;
+              gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform vec3 uGlow;
+            varying vec3 vW;
+            void main() {
+              float h = clamp((vW.y + 10.0) / 300.0, 0.0, 1.0);
+              float toCity = 0.45 + 0.55 * smoothstep(0.2, -0.8, normalize(vW.xz).y);
+              gl_FragColor = vec4(uGlow * pow(1.0 - h, 4.0) * toCity, 1.0);
+            }`,
+        });
+        cityMats.push(domeMat);
+        {
+          const g = new THREE.CylinderGeometry(980, 980, 320, 48, 1, true).translate(0, 150, 0);
+          geos.push(g);
+          scene.add(new THREE.Mesh(g, domeMat));
+        }
+
         // ---------- light ----------
         const moon = new THREE.DirectionalLight(0x9fb6ff, 0.9);
         moon.position.set(-40, 60, 30);
@@ -1532,15 +2807,19 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           villaLights.push([l, i]);
           return l;
         };
-        // story lighting: a tight warm spot on the hero brick, then a soft "work light" on
-        // the rising building (no shadows, so they cost little)
+        // story lighting: a tight warm spot on the hero brick, then the site floodlights on
+        // their two masts, cool and bright, for the night shift (no shadows: they cost little)
         const heroSpot = new THREE.SpotLight(0xffd3a1, 5, 0, 0.14, 0.75, 0);
         heroSpot.position.set(-11, 9, 9); // from the side, so the brick shows its form
         heroSpot.target.position.copy(HERO);
-        const workLight = new THREE.SpotLight(0xffe2c2, 0, 0, 0.55, 0.8, 0);
-        workLight.position.set(8, 20, 26);
-        workLight.target.position.set(-2, 3, -4);
+        const workLight = new THREE.SpotLight(0xe8efff, 0, 0, 0.62, 0.75, 0);
+        workLight.position.set(10.6, G + 9.2, 5.2);
+        workLight.target.position.set(-2, 2.5, -4);
+        const workLight2 = new THREE.SpotLight(0xe8efff, 0, 0, 0.62, 0.75, 0);
+        workLight2.position.set(-14.5, G + 9.2, 5);
+        workLight2.target.position.set(0, 2.5, -4);
         scene.add(heroSpot, heroSpot.target, workLight, workLight.target);
+        scene.add(workLight2, workLight2.target);
         warm(-3, GF + 2.6, -1.4, 26); // living pavilion spill onto the terrace
         warm(5, FF + 2.4, -0.6, 20); // upstairs
         warm(6, 1.6, 15, 6, 9); // jetty end
@@ -1619,13 +2898,26 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
                 m.roughnessMap = roughnessMap;
                 m.roughness = 1;
                 m.color.setRGB(...tint);
-                // the plaster scan's fine grain doubles as fired-clay texture on the bricks
-                if (name === "plaster")
-                  for (const b of [brickMat, heroMat]) {
+                // the plaster scan's fine grain doubles as fired-clay texture on the bricks, and
+                // (darker, cooler) as raw concrete and AAC block; until it's painted the plaster
+                // itself is raw cement render (the build animates from plasterTint)
+                if (name === "plaster") {
+                  for (const b of [brickMat, heroMat, site.block]) {
                     b.normalMap = normalMap;
                     b.normalScale.set(1.4, 1.4);
                     b.needsUpdate = true;
                   }
+                  site.concrete.map = map;
+                  site.concrete.normalMap = normalMap;
+                  site.concrete.color.setRGB(1.05, 1.06, 1.1);
+                  site.concrete.needsUpdate = true;
+                  plasterTint.copy(m.color);
+                }
+                if (name === "grass") {
+                  lawnTint.copy(m.color);
+                  soilTint.setRGB(0.6, 0.38, 0.22); // the same scan as bare, dry earth
+                }
+                lastQ = -1; // re-apply the build's colours
                 // indoors the same oak is sealed and polished: it catches the lamps and the fire
                 if (name === "deck") {
                   const polished = m.clone();
@@ -1714,7 +3006,11 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           .catch(() => {}); // keep the code-made trees
 
         // ---------- baked light (Blender): bounce light + ambient occlusion ----------
-        let bake: { mats: T.MeshStandardMaterial[]; scale: number } | null = null;
+        let bake: {
+          mats: T.MeshStandardMaterial[];
+          variants: Map<T.Material, T.MeshStandardMaterial>;
+          scale: number;
+        } | null = null;
         const skipBake = import.meta.env.DEV && location.search.includes("nobake"); // A/B in dev
         void import("./luxury-bake")
           .then(({ applyBake }) =>
@@ -1723,6 +3019,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           .then((r) => {
             if (disposed || !r) return;
             bake = r;
+            lastQ = -1; // the baked copies take the build's current colours
             if (import.meta.env.DEV)
               console.info(`[bake] lightmaps on ${r.applied} surfaces, ${r.skipped} skipped`);
             if (reduced) render();
@@ -1874,7 +3171,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           );
           pts = next.sort((a, b) => a[0] - b[0]);
         };
-        const readScroll = () => {
+        let readScroll = () => {
           lastActivity = performance.now();
           const y = window.scrollY + window.innerHeight / 2;
           if (!pts.length || y <= pts[0]![0]) return void (target = 0);
@@ -1887,6 +3184,17 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             }
           target = 1;
         };
+        // dev only: ?story=0.4 pins the story at that progress, to look at one build stage
+        const pin = import.meta.env.DEV
+          ? Number(new URLSearchParams(location.search).get("story") ?? NaN)
+          : NaN;
+        if (!Number.isNaN(pin)) {
+          const read = readScroll;
+          readScroll = () => {
+            read();
+            target = clamp01(pin);
+          };
+        }
         measure();
         readScroll();
         p = target;
@@ -1901,22 +3209,71 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           ident = new THREE.Quaternion(),
           zero = new THREE.Matrix4().makeScale(0, 0, 0);
         let lastQ = -1;
+        const tp = new THREE.Vector3(),
+          tq = new THREE.Quaternion(),
+          ts = new THREE.Vector3(),
+          tOff = new THREE.Vector3();
         const build = (q: number, t: number) => {
-          // the hero brick: floats and turns slowly, then flies into the wall's first course
-          const fly = ease(win(q, 0.06, 0.095));
-          heroBrick.visible = fly < 1;
+          // the hero brick: floats and turns slowly in its spotlight, then settles into its
+          // place on top of the pallet; it's the first brick taken when the wall starts
+          const land = ease(win(q, 0.03, 0.075));
+          heroBrick.visible = q < 0.36;
           if (heroBrick.visible) {
-            const first = bricks[0]!.pos;
-            heroBrick.position.lerpVectors(HERO, first, fly);
+            heroBrick.position.lerpVectors(HERO, HERO_REST, land);
             heroBrick.position.y +=
-              Math.sin(t * 0.9) * 0.06 * (1 - fly) + Math.sin(fly * Math.PI) * 0.8;
-            heroBrick.rotation.set(0.25 * (1 - fly), t * 0.35 * (1 - fly), 0.12 * (1 - fly));
+              Math.sin(t * 0.9) * 0.06 * (1 - land) + Math.sin(land * Math.PI) * 0.4;
+            heroBrick.rotation.set(0.25 * (1 - land), t * 0.35 * (1 - land), 0.12 * (1 - land));
           }
-          heroSpot.intensity = 5 * (1 - win(q, 0.08, 0.2));
-          workLight.intensity = 1.6 * win(q, 0.05, 0.15) * (1 - win(q, 0.55, 0.68));
+          heroSpot.intensity = 5 * (1 - win(q, 0.05, 0.12));
+          // the site works at night under floodlights, until the villa's own lights take over
+          const work = win(q, 0.02, 0.08) * (1 - win(q, 0.66, 0.74));
+          workLight.intensity = 1.7 * work;
+          workLight2.intensity = 1.1 * work;
+          site.flood.emissiveIntensity = 6 * work;
 
           if (Math.abs(q - lastQ) < 1e-5) return; // nothing else moves while scroll is still
           lastQ = q;
+
+          // the site's instanced parts: steel, shuttering, props, scaffold, blocks, the stack
+          for (const { mesh, items } of timedSets) {
+            let any = false;
+            for (let i = 0; i < items.length; i++) {
+              const it = items[i]!;
+              const k = ease(win(q, it.a, it.b)) * (1 - ease(win(q, it.c, it.d)));
+              if (k <= 0.001) {
+                mesh.setMatrixAt(i, zero);
+                continue;
+              }
+              any = true;
+              if (it.mode === 0) {
+                // grows out of its base, along its own length
+                ts.copy(it.s);
+                ts.y *= k;
+                tOff.set(0, (-it.s.y * (1 - k)) / 2, 0).applyQuaternion(it.r);
+                bm.compose(tp.copy(it.p).add(tOff), it.r, ts);
+              } else if (it.mode === 1) {
+                bm.compose(it.p, it.r, ts.copy(it.s).multiplyScalar(k));
+              } else {
+                // flies in on an arc, tumbling, like the wall's bricks; shrinks away on leaving
+                const f = ease(win(q, it.a, it.b));
+                tp.lerpVectors(it.src!, it.p, f);
+                tp.y += Math.sin(f * Math.PI) * 0.8;
+                tq.slerpQuaternions(it.spin!, it.r, f);
+                ts.copy(it.s).multiplyScalar((0.5 + 0.5 * f) * (1 - ease(win(q, it.c, it.d))));
+                bm.compose(tp, tq, ts);
+              }
+              mesh.setMatrixAt(i, bm);
+            }
+            mesh.visible = any;
+            mesh.instanceMatrix.needsUpdate = true;
+          }
+
+          // raw cement render until it's painted; bare earth until the lawn goes in
+          M.plaster.color.copy(plasterTint).multiplyScalar(0.34 + 0.66 * ease(win(q, 0.56, 0.64)));
+          M.lawn.color.copy(soilTint).lerp(lawnTint, ease(win(q, 0.72, 0.8)));
+          if (bake)
+            for (const [src, v] of bake.variants)
+              v.color.copy((src as T.MeshStandardMaterial).color);
 
           // bricks: each flies from around the hero brick into its slot, course by course
           let dirty = false;
@@ -1937,9 +3294,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           }
           if (dirty) wall.instanceMatrix.needsUpdate = true;
 
-          // the rest of the villa: rise, drop or grow into place
+          // the rest of the villa: rise, drop or grow into place (and site kit leaves again)
           for (const it of pieces) {
-            const s = ease(win(q, it.a, it.b));
+            const s = ease(win(q, it.a, it.b)) * (1 - ease(win(q, it.c, it.d)));
             const o = it.o;
             o.visible = s > 0.001;
             if (!o.visible) continue;
@@ -1952,9 +3309,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           }
 
           // lights on: LED lines first, then the rooms, garden and jetty, then the pool
-          const led = win(q, 0.52, 0.6),
-            on = win(q, 0.55, 0.68),
-            poolOn = win(q, 0.6, 0.66);
+          const led = win(q, 0.66, 0.72),
+            on = win(q, 0.68, 0.78),
+            poolOn = win(q, 0.8, 0.86);
           M.led.emissiveIntensity = 5 * led;
           M.lamp.emissiveIntensity = 7 * on;
           roomMat.color.setScalar(0.03 + 1.57 * on);
@@ -2016,16 +3373,17 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           uTime.value = t;
           if (!reduced) life(t);
           build(Math.min(1, p / EXT), t);
+          craneTick(Math.min(1, p / EXT), t);
           door.position.x =
             (DOOR.x0 + DOOR.x1) / 2 + ease(win(p, 0.79, 0.82)) * (DOOR.x1 - DOOR.x0 - 0.05);
           // the fire is lit with the villa's lights, and flickers
-          fireOn.value = win(Math.min(1, p / EXT), 0.55, 0.68);
+          fireOn.value = win(Math.min(1, p / EXT), 0.68, 0.78);
           const flicker =
             0.75 + 0.15 * Math.sin(t * 13.1) * Math.sin(t * 7.3) + 0.1 * Math.sin(t * 23.7 + 1.3);
           fireMat.emissiveIntensity = 4 * fireOn.value * flicker;
           fireLight.intensity = 3.2 * fireOn.value * flicker;
           // fireflies once the garden has grown; dust motes once the lights are on
-          firefliesOn.value = win(Math.min(1, p / EXT), 0.74, 0.88) * (1 - win(p, 0.84, 0.88));
+          firefliesOn.value = win(Math.min(1, p / EXT), 0.88, 0.97) * (1 - win(p, 0.84, 0.88));
           dustOn.value = fireOn.value * (0.35 + 0.65 * win(p, 0.8, 0.84));
           pScale.value =
             (size().h * renderer.getPixelRatio()) /
@@ -2129,8 +3487,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             const qe = Math.min(1, p / EXT);
             // ×2.5 over the physical value: the real-time lamps are stronger than Blender's
             // versions of them, and the bounce should hold its own next to them
-            const li = bake.scale * Math.PI * 2.5 * win(qe, 0.55, 0.68);
-            const ai = 0.9 * win(qe, 0.48, 0.62);
+            const li = bake.scale * Math.PI * 2.5 * win(qe, 0.68, 0.78);
+            const ai = 0.9 * win(qe, 0.58, 0.66);
             for (const m of bake.mats) {
               m.lightMapIntensity = li;
               m.aoMapIntensity = ai;
@@ -2249,14 +3607,17 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           });
           wall.dispose();
           bookMesh.dispose();
-          lifeMats.forEach((m) => m.dispose());
           lifeMats2.forEach((m) => m.dispose());
-          heads.dispose();
-          tails.dispose();
+          red.dispose();
+          Object.values(site).forEach((m) => m.dispose());
+          [...cityMats, signMat].forEach((m) => m.dispose());
+          [...timedSets.map((s) => s.mesh), ...craneLattice, ...cityInst].forEach((m) =>
+            m.dispose(),
+          );
+          signTex.dispose();
           roomTex.dispose();
           realTex.forEach((t) => t.dispose());
           lake.dispose();
-          dots.dispose();
           skyTex?.dispose();
           envRT?.dispose();
           pmrem.dispose();

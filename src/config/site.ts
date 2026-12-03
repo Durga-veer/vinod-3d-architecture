@@ -163,7 +163,7 @@ export const AREA_MAX = 6000;
 /** Captions for the full-screen pauses that pin the 3D construction story. */
 export const interludes = {
   // `p` pins each caption to a moment of the homepage 3D story (LuxuryScene): the build
-  // runs 0–0.78, the interior walk-through 0.78–0.94, the laptop zoom into Contact 0.94–1
+  // runs 0–0.78 (footings, frame, walls, finishes, garden, lights), the interior walk-through 0.78–0.94, the laptop zoom into Contact 0.94–1
   foundation: {
     p: 0.05,
     n: "02",
@@ -171,20 +171,20 @@ export const interludes = {
     text: "We mark the plot, dig to firm strata and pour reinforced footings and plinth beams before a single brick goes up.",
     points: ["Site survey", "RCC footings", "Plinth beams"],
   },
-  brickwork: {
+  structure: {
     p: 0.2,
     n: "03",
-    title: "Brick by brick, course by course.",
-    text: "Quality bricks laid true to line and level, with RCC columns tying every wall into the frame.",
-    points: ["Quality bricks", "Plumb & level checks", "Proper curing"],
+    title: "A frame engineered to last.",
+    text: "Steel cages for every column, plywood shuttering, then propped and steel-fixed slabs poured floor by floor, so the structure carries your home for generations.",
+    points: ["RCC frame", "Slab casting", "Structural checks"],
     align: "right",
   },
-  structure: {
-    p: 0.4,
+  brickwork: {
+    p: 0.36,
     n: "04",
-    title: "A frame engineered to last.",
-    text: "Columns, beams and slabs cast floor by floor, so the structure carries your home for generations.",
-    points: ["RCC frame", "Slab casting", "Structural checks"],
+    title: "Brick by brick, course by course.",
+    text: "With the frame cast, the walls go in true to line and level: a fired-brick feature wall and AAC block masonry tied into every column.",
+    points: ["Quality bricks", "Plumb & level checks", "Proper curing"],
   },
   finishing: {
     p: 0.52,

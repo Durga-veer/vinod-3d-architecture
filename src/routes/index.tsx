@@ -23,7 +23,8 @@ import "lenis/dist/lenis.css";
 import { useReducedMotion } from "@/lib/motion";
 import { track } from "@/lib/track";
 
-// the 3D story: one brick to a lit villa on a lake, then inside to the laptop and Contact
+// the 3D story: one brick to a lit villa on a city lakefront, built the way a site really
+// works (footings, frame, walls, finishes), then inside to the laptop and Contact
 // (the build-stage Scene3D lives on in the client portal)
 const LuxuryScene = lazy(() => import("@/components/LuxuryScene"));
 
@@ -133,9 +134,9 @@ function HomePage() {
         <Hero refs={hero} reduced={reduced} />
         <Interlude {...interludes.foundation} />
         <Services reduced={reduced} />
-        <Interlude {...interludes.brickwork} />
-        <Ribbon />
         <Interlude {...interludes.structure} />
+        <Ribbon />
+        <Interlude {...interludes.brickwork} />
         <Projects reduced={reduced} />
         <Interlude {...interludes.finishing} />
         <WhyUs reduced={reduced} />
