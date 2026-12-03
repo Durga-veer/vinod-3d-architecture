@@ -8,6 +8,7 @@ import { Header } from "@/components/site/Header";
 import { Hero } from "@/components/site/Hero";
 import { Interlude } from "@/components/site/Interlude";
 import { IntroLoader } from "@/components/site/IntroLoader";
+import { SoundToggle } from "@/components/site/SoundToggle";
 import { Projects } from "@/components/site/Projects";
 import { Ribbon } from "@/components/site/Ribbon";
 import { Services } from "@/components/site/Services";
@@ -149,6 +150,7 @@ function HomePage() {
       </main>
       <Footer />
       <MobileDock />
+      <SoundToggle />
       <SiteAssistant />
     </div>
   );

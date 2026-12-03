@@ -766,3 +766,52 @@ body {
     display: none;
   }
 }
+
+/* ---------- ambient sound toggle (SoundToggle): mirrors the assistant button ---------- */
+.sound-toggle {
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.75rem);
+}
+@media (min-width: 768px) {
+  .sound-toggle {
+    bottom: 1.5rem;
+  }
+}
+.sound-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.sound-bars i {
+  width: 2px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--bronze);
+  transition: height 0.3s ease;
+}
+.sound-bars.is-on i {
+  animation: sound-bar 0.9s ease-in-out infinite alternate;
+}
+.sound-bars.is-on i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.sound-bars.is-on i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+.sound-bars.is-on i:nth-child(4) {
+  animation-delay: -0.15s;
+}
+@keyframes sound-bar {
+  from {
+    height: 3px;
+  }
+  to {
+    height: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sound-bars.is-on i {
+    animation: none;
+    height: 9px;
+  }
+}

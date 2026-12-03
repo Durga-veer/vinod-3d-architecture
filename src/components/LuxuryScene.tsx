@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type * as T from "three";
+import { ambienceMix } from "@/lib/ambience";
 
 /**
  * Homepage backdrop: a luxury villa on a lake at night, built as you scroll. The story opens
@@ -110,6 +111,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         manager.onProgress = (_url, loaded, total) => emit("lux:progress", { loaded, total });
         manager.onLoad = () => emit("lux:ready");
         manager.onError = () => {}; // a failed asset keeps its fallback; progress still completes
+        // one animation clock shared by every patched shader (wind, fire, pool, particles)
+        const uTime = { value: 0 };
+        const fireOn = { value: 0 }; // the fireplace is lit with the rest of the villa's lights
 
         // ---------- materials (plain colours first, photo textures swap in when loaded) ----------
         const std = (o: T.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
@@ -147,6 +151,37 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           city: new THREE.MeshBasicMaterial({ color: 0xffc58a, fog: false }),
           hill: std({ color: 0x0b1015, roughness: 1 }),
         };
+        // Surfaces that get baked light (Blender: bounce light + ambient occlusion, see
+        // luxury-bake.ts): the architecture's opaque finishes. Each qualifying block is named
+        // bk0, bk1, … in creation order when it's made, which the bake data is keyed by.
+        const BAKE = new Set<T.Material>([M.plaster, M.stone, M.wood, M.deck, M.travertine, M.oak]);
+        let bakeN = 0;
+
+        // the pool's light ripples: moving caustics modulate the water's glow
+        M.poolWater.onBeforeCompile = (sh) => {
+          sh.uniforms["uTime"] = uTime;
+          sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vWp;")
+            .replace(
+              "#include <begin_vertex>",
+              "#include <begin_vertex>\nvWp = (modelMatrix * vec4(position, 1.0)).xyz;",
+            );
+          sh.fragmentShader = sh.fragmentShader
+            .replace(
+              "#include <common>",
+              "#include <common>\nuniform float uTime;\nvarying vec3 vWp;",
+            )
+            .replace(
+              "#include <emissivemap_fragment>",
+              `#include <emissivemap_fragment>
+              vec2 cp = vWp.xz * 1.6;
+              float c1 = sin(cp.x * 3.1 + uTime * 0.9 + sin(cp.y * 2.3 + uTime * 1.3));
+              float c2 = sin(cp.y * 3.7 - uTime * 0.7 + sin(cp.x * 1.9 - uTime * 1.1));
+              float caustic = pow(1.0 - abs(c1 * c2), 6.0);
+              totalEmissiveRadiance *= 0.72 + 0.9 * caustic;`,
+            );
+        };
+        M.poolWater.customProgramCacheKey = () => "pool-caustics";
 
         // interior "rooms" behind the glass: a warm wall with soft pools of lamplight
         const roomTex = (() => {
@@ -245,6 +280,19 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           m.receiveShadow = true;
           parent.add(m);
           track(m, y1 - y0);
+          // bakeable: an architectural finish, big enough to matter, not the 68 m waterline
+          const w = x1 - x0,
+            h = y1 - y0,
+            d = z1 - z0;
+          if (
+            BAKE.has(mat) &&
+            parent === scene &&
+            2 * (w * h + w * d + h * d) > 1 &&
+            Math.max(w, d) < 40
+          ) {
+            m.name = `bk${bakeN++}`;
+            m.userData["bake"] = true;
+          }
           return m;
         };
 
@@ -530,6 +578,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         // wall, kitchen and dining, a black-framed glass partition, then the study and its laptop
         const beamMat = std({ color: 0x2a1d14, roughness: 0.7 });
         const shelfMat = std({ color: 0x1c1a18, roughness: 0.55 });
+        BAKE.add(beamMat).add(shelfMat);
         const rugMat = std({ color: 0x8f8678, roughness: 1 });
         const alu = std({ color: 0xc4c7cb, metalness: 0.85, roughness: 0.32 });
         const fireMat = std({ color: 0x111111, emissive: 0xff8a3a, emissiveIntensity: 0 });
@@ -594,7 +643,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           soft(rbox(0.3, 0.3, 0.3, 0.02), hiddenMat, x, y, z);
         beginPhase(0.3, 0.37, "rise");
         // shell: oak floor, timber ceiling, beams, an LED cove along the back wall
-        block(M.deck, -9.4, 4, GF - 0.005, GF + 0.015, -9.8, 0, 1.4, false);
+        const floorMesh = block(M.deck, -9.4, 4, GF - 0.005, GF + 0.015, -9.8, 0, 1.4, false);
         block(M.wood, -9.4, 4, S1 - 0.06, S1 - 0.01, -9.8, 0, 1.2, false);
         for (let x = -8.4; x <= 3.4; x += 1.9)
           block(beamMat, x - 0.11, x + 0.11, S1 - 0.38, S1 - 0.06, -9.8, 0, 1);
@@ -623,6 +672,48 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         soft(new THREE.CylinderGeometry(0.18, 0.22, 0.3, 20), M.lamp, -8.01, GF + 1.62, -1.26);
         block(M.dark, 3.55, 3.99, GF, GF + 2.7, -3.3, -0.7, 1); // fireplace surround
         block(fireMat, 3.52, 3.56, GF + 0.42, GF + 0.78, -2.7, -1.3, 1, false);
+        // live flames in the fireplace opening: two layers of rising, flickering noise
+        const flameMat = new THREE.ShaderMaterial({
+          uniforms: { uTime, uOn: fireOn },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: /* glsl */ `
+            uniform float uTime, uOn;
+            varying vec2 vUv;
+            float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float n(vec2 p) {
+              vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+              return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y);
+            }
+            void main() {
+              vec2 uv = vUv;
+              float t = uTime;
+              float q = n(vec2(uv.x * 7.0, uv.y * 3.0 - t * 2.4)) * 0.6
+                + n(vec2(uv.x * 15.0 + 3.0, uv.y * 6.0 - t * 3.8)) * 0.4;
+              // tongues: strong at the base, licking upward, ragged at the tips
+              float body = (1.0 - uv.y) * (0.75 + 0.5 * q) - uv.y * 0.35;
+              float edge = smoothstep(0.0, 0.06, uv.x) * smoothstep(1.0, 0.94, uv.x);
+              float f = smoothstep(0.18, 0.75, body) * edge;
+              vec3 col = mix(vec3(1.0, 0.28, 0.04), vec3(1.0, 0.82, 0.42), smoothstep(0.4, 1.0, f));
+              gl_FragColor = vec4(col * f * 2.6 * uOn, f * uOn);
+            }`,
+        });
+        interiorMats.push(flameMat);
+        for (const [x, w] of [
+          [3.515, 1.36],
+          [3.505, 1.2],
+        ] as const) {
+          const flame = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.36), flameMat);
+          geos.push(flame.geometry);
+          flame.position.set(x, GF + 0.6, -2);
+          flame.rotation.y = -Math.PI / 2; // facing into the room
+          scene.add(flame);
+          track(flame, 0.36);
+        }
         for (const z of [-2.6, -1.3])
           swap(soft(rbox(0.85, 0.7, 0.85), M.sofa, 1.9, GF + 0.35, z), "modern_arm_chair_01", {
             rotY: Math.PI / 2,
@@ -752,6 +843,119 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         track(art, 1.4);
         block(M.dark, 3.54, 3.58, GF + 1.0, GF + 2.5, -5.4, -4.2, 1, false);
         endPhase();
+        // ---------- someone lives here: the TV on, curtains moving, coffee steaming ----------
+        beginPhase(0.3, 0.37, "rise");
+        // a TV above the fireplace, playing softly: drifting colour fields, the odd scene cut
+        block(M.dark, 3.49, 3.55, GF + 1.45, GF + 2.2, -2.67, -1.33, 1);
+        const tvMat = new THREE.ShaderMaterial({
+          uniforms: { uTime, uOn: fireOn },
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: /* glsl */ `
+            uniform float uTime, uOn;
+            varying vec2 vUv;
+            void main() {
+              float scene = floor(uTime / 7.0);
+              float t = uTime * 0.25;
+              vec2 p = vUv * vec2(1.8, 1.0);
+              vec3 a = 0.5 + 0.5 * cos(6.28 * (vec3(0.0, 0.33, 0.67) + scene * 0.37));
+              vec3 b = 0.5 + 0.5 * cos(6.28 * (vec3(0.1, 0.2, 0.3) + scene * 0.61 + 0.5));
+              float m = 0.5 + 0.5 * sin(p.x * 3.0 + t * 2.0 + sin(p.y * 4.0 - t));
+              vec3 c = mix(a, b, m) * (0.55 + 0.45 * smoothstep(0.0, 0.6, vUv.y));
+              // brief brightness jump at each cut, like a new shot
+              float cut = 1.0 + 0.35 * exp(-mod(uTime, 7.0) * 3.0);
+              gl_FragColor = vec4(c * 0.7 * cut * uOn + vec3(0.01), 1.0);
+            }`,
+        });
+        interiorMats.push(tvMat);
+        const tv = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.69), tvMat);
+        geos.push(tv.geometry);
+        tv.position.set(3.485, GF + 1.825, -2);
+        tv.rotation.y = -Math.PI / 2;
+        scene.add(tv);
+        track(tv, 0.69);
+        // sheer linen curtains at both ends of the living-room glass, drifting gently
+        const curtainH = S1 - 0.1 - GF;
+        const curtainMat = std({
+          color: 0xf3ede2,
+          roughness: 1,
+          transparent: true,
+          opacity: 0.7,
+          side: THREE.DoubleSide,
+        });
+        curtainMat.onBeforeCompile = (sh) => {
+          sh.uniforms["uTime"] = uTime;
+          sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nuniform float uTime;")
+            .replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+              float low = 0.5 - position.y / ${curtainH.toFixed(3)};
+              transformed.z += sin(position.x * 24.0) * 0.035
+                + sin(uTime * 0.7 + position.y * 1.6 + position.x * 4.0) * 0.025 * (0.3 + low);`,
+            );
+        };
+        curtainMat.customProgramCacheKey = () => "curtain";
+        interiorMats.push(curtainMat);
+        for (const x of [-8.85, 3.5]) {
+          const c = new THREE.Mesh(new THREE.PlaneGeometry(0.85, curtainH, 24, 20), curtainMat);
+          geos.push(c.geometry);
+          c.position.set(x, GF + 0.02 + curtainH / 2, -0.16);
+          scene.add(c);
+          track(c, curtainH);
+        }
+        // a coffee cup on the island, steaming
+        soft(new THREE.CylinderGeometry(0.045, 0.038, 0.09, 20), M.plaster, -4.4, GF + 0.965, -4.6);
+        endPhase();
+        const steam = (() => {
+          const n = 36;
+          const pos = new Float32Array(n * 3),
+            seed = new Float32Array(n);
+          for (let i = 0; i < n; i++) {
+            pos[i * 3] = -4.4;
+            pos[i * 3 + 1] = GF + 1.01;
+            pos[i * 3 + 2] = -4.6;
+            seed[i] = rnd();
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+          g.setAttribute("seed", new THREE.BufferAttribute(seed, 1));
+          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(-4.4, GF + 1.2, -4.6), 0.6);
+          geos.push(g);
+          const on = { value: 0 };
+          const mat = new THREE.ShaderMaterial({
+            uniforms: { uTime, uOn: on, uScale: { value: 400 } },
+            transparent: true,
+            depthWrite: false,
+            vertexShader: /* glsl */ `
+              uniform float uTime, uScale;
+              attribute float seed;
+              varying float vA;
+              void main() {
+                float h = fract(uTime * 0.16 + seed);
+                vec3 p = position + vec3(
+                  sin(uTime * 1.3 + seed * 20.0 + h * 5.0) * 0.035 * h,
+                  h * 0.34,
+                  cos(uTime * 1.1 + seed * 13.0 + h * 4.0) * 0.035 * h);
+                vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                gl_Position = projectionMatrix * mv;
+                gl_PointSize = (0.03 + 0.07 * h) * uScale / -mv.z;
+                vA = smoothstep(0.0, 0.15, h) * pow(1.0 - h, 1.6);
+              }`,
+            fragmentShader: /* glsl */ `
+              uniform float uOn;
+              varying float vA;
+              void main() {
+                float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * vA * 0.16 * uOn;
+                gl_FragColor = vec4(vec3(1.0, 0.95, 0.88), a);
+              }`,
+          });
+          interiorMats.push(mat);
+          scene.add(new THREE.Points(g, mat));
+          return { on, scale: mat.uniforms["uScale"]! };
+        })();
+
         // books: one instanced draw, every spine a different muted colour
         const bookGeo = new THREE.BoxGeometry(1, 1, 1);
         geos.push(bookGeo);
@@ -907,11 +1111,78 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         block(M.led, 13.48, 13.56, RF - 0.03, RF, -10.4, 2.9, 1, false);
         endPhase();
 
+        // balcony glass balustrade with a steel handrail, on the slab's front and left edges;
+        // recessed downlights in the slab and roof overhangs
+        beginPhase(0.53, 0.58, "rise");
+        const glassRail = (axis: "x" | "z", a0: number, a1: number, at: number) => {
+          const len = a1 - a0;
+          const pane = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.02), M.glass);
+          geos.push(pane.geometry);
+          if (axis === "z") pane.position.set((a0 + a1) / 2, FF + 0.51, at);
+          else {
+            pane.position.set(at, FF + 0.51, (a0 + a1) / 2);
+            pane.rotation.y = Math.PI / 2;
+          }
+          scene.add(pane);
+          track(pane, 1.02);
+          if (axis === "z") block(M.steel, a0, a1, FF + 1.02, FF + 1.07, at - 0.03, at + 0.03, 1);
+          else block(M.steel, at - 0.03, at + 0.03, FF + 1.02, FF + 1.07, a0, a1, 1);
+        };
+        glassRail("z", -12.85, 12.35, 2.5);
+        glassRail("x", -10.85, 2.5, -12.85);
+        const downlight = (x: number, y: number, z: number) =>
+          block(M.lamp, x - 0.07, x + 0.07, y - 0.012, y - 0.002, z - 0.07, z + 0.07, 1, false);
+        for (let x = -12.2; x <= 12; x += 1.75) downlight(x, S1, 1.75);
+        for (let x = -9.4; x <= 13; x += 1.75) downlight(x, RF, 2.35);
+        endPhase();
+
         // a step from the terrace coping down to the jetty, and a low planter wall
         beginPhase(0.55, 0.6, "rise");
         block(M.travertine, 4.6, 7.4, 0.32, 0.53, 6.3, 6.75, 1);
         block(M.stone, 9, 13, G, G + 0.5, 3.6, 4.4, 1.2);
         block(M.hedge, 9.1, 12.9, G + 0.5, G + 0.95, 3.7, 4.3, 1, true);
+        endPhase();
+
+        // terrace living: two sun loungers facing the lake, a side table, big planters
+        beginPhase(0.6, 0.67, "grow");
+        const lounger = (x: number, z: number) => {
+          const l = new THREE.Group();
+          const part = (
+            geo: T.BufferGeometry,
+            mat: T.Material,
+            px: number,
+            py: number,
+            pz: number,
+            rx = 0,
+          ) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(px, py, pz);
+            m.rotation.x = rx;
+            m.castShadow = m.receiveShadow = true;
+            l.add(m);
+          };
+          part(rbox(0.72, 0.08, 2, 0.03), M.dark, 0, 0.3, 0); // frame
+          const legGeo = rbox(0.05, 0.28, 0.05, 0.01);
+          for (const lx of [-0.3, 0.3])
+            for (const lz of [-0.85, 0.85]) part(legGeo, M.dark, lx, 0.14, lz); // legs
+          part(rbox(0.66, 0.09, 1.35, 0.04), M.sofa, 0, 0.39, 0.3); // seat cushion
+          part(rbox(0.66, 0.09, 0.72, 0.04), M.sofa, 0, 0.62, -0.62, -0.62); // raised back
+          l.position.set(x, G + 0.06, z);
+          scene.add(l);
+          track(l, 0.7);
+        };
+        lounger(0.45, 3.3);
+        lounger(1.95, 3.3);
+        block(M.oak, 1.0, 1.4, G + 0.06, G + 0.5, 2.3, 2.7, 1); // side table
+        endPhase();
+        beginPhase(0.62, 0.68, "rise");
+        swap(spot(-13.45, G + 0.21, 0.6), "potted_plant_02", { floorY: G + 0.06, scale: 1.6 });
+        swap(spot(12.55, G + 0.21, 2.1), "potted_plant_02", {
+          floorY: G + 0.06,
+          scale: 1.6,
+          rotY: 1.2,
+        });
+        swap(spot(-2.9, G + 0.21, 4.95), "potted_plant_04", { floorY: G + 0.06, scale: 1.4 });
         endPhase();
 
         // path lights along the terrace edge
@@ -926,22 +1197,42 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
         // ---------- trees: sculpted canopies lit from below, plus a line of cypresses ----------
         const foliage = std({ color: 0x243a1f, roughness: 0.9 });
-        // uplighting: warm glow on the underside of each canopy, fading upward
-        const uplight = (sh: { vertexShader: string; fragmentShader: string }) => {
-          sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying float vH;")
-            .replace(
-              "#include <begin_vertex>",
-              "#include <begin_vertex>\nvH = (modelMatrix * vec4(position, 1.0)).y;",
-            );
-          sh.fragmentShader = sh.fragmentShader
-            .replace("#include <common>", "#include <common>\nvarying float vH;")
-            .replace(
-              "#include <emissivemap_fragment>",
-              "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.38) * 0.2 * (1.0 - smoothstep(1.5, 6.5, vH));",
-            );
+        /**
+         * Plants come alive: a wind sway that grows with height (with slow gusts), and for
+         * trees the warm uplight glow on the canopy's underside. Each variant gets its own
+         * program cache key, since three.js would otherwise key them by the patch's source.
+         */
+        const nature = (mat: T.Material, amp: number, glow: boolean) => {
+          mat.onBeforeCompile = (sh) => {
+            sh.uniforms["uTime"] = uTime;
+            sh.vertexShader = sh.vertexShader
+              .replace(
+                "#include <common>",
+                "#include <common>\nuniform float uTime;\nvarying float vH;",
+              )
+              .replace(
+                "#include <begin_vertex>",
+                `#include <begin_vertex>
+                vec4 wpos = modelMatrix * vec4(position, 1.0);
+                vH = wpos.y;
+                float hh = max(0.0, wpos.y - 0.8);
+                float gust = 0.55 + 0.45 * sin(uTime * 0.31 + wpos.x * 0.05);
+                transformed.x += (sin(uTime * 1.3 + wpos.x * 0.4 + wpos.z * 0.3) * 0.7
+                  + sin(uTime * 2.9 + wpos.z * 1.3) * 0.3) * ${amp.toFixed(4)} * hh * gust;
+                transformed.z += sin(uTime * 1.1 + wpos.x * 0.5) * ${(amp * 0.6).toFixed(4)} * hh * gust;`,
+              );
+            if (glow)
+              sh.fragmentShader = sh.fragmentShader
+                .replace("#include <common>", "#include <common>\nvarying float vH;")
+                .replace(
+                  "#include <emissivemap_fragment>",
+                  "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.38) * 0.2 * (1.0 - smoothstep(1.5, 6.5, vH));",
+                );
+          };
+          mat.customProgramCacheKey = () => `nature-${amp}-${glow}`;
+          mat.needsUpdate = true;
         };
-        foliage.onBeforeCompile = uplight;
+        nature(foliage, 0.02, true);
         // code-made trees are the fallback; the real tree model replaces each one once loaded
         const trees: { t: T.Group; s: number; rot: number }[] = [];
         const trunkMat = std({ color: 0x2b2018, roughness: 1 });
@@ -1068,6 +1359,152 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         }
         scene.add(dots);
 
+        // ---------- signs of life: a boat, traffic on the far shore, a plane ----------
+        const glowMat = (c: number, k: number) => {
+          const m = new THREE.MeshBasicMaterial({ color: c, fog: false });
+          m.color.multiplyScalar(k); // HDR, so it blooms
+          return m;
+        };
+        const lifeMats = [
+          glowMat(0xffd2a0, 2.5), // boat windows
+          glowMat(0xff2a2a, 3), // port / plane
+          glowMat(0x2aff6a, 3), // starboard
+          glowMat(0xffffff, 3.5), // mast / headlights
+          glowMat(0xff3b2e, 2.2), // taillights
+        ] as const;
+        const [winGlow, red, green, white, tail] = lifeMats;
+        const boat = new THREE.Group();
+        {
+          const hull = new THREE.Mesh(rbox(7, 0.9, 2.2, 0.35), M.dark);
+          hull.position.y = 0.2;
+          const cabin = new THREE.Mesh(rbox(3, 1.1, 1.7, 0.12), M.plaster);
+          cabin.position.set(-0.6, 1.1, 0);
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.28, 1.74), winGlow);
+          strip.position.set(-0.6, 1.2, 0);
+          const mast = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), white);
+          mast.position.set(-0.6, 2.4, 0);
+          const port = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), red);
+          port.position.set(1.6, 0.75, 1.1);
+          const stbd = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), green);
+          stbd.position.set(1.6, 0.75, -1.1);
+          for (const m of [strip, mast, port, stbd]) geos.push(m.geometry);
+          boat.add(hull, cabin, strip, mast, port, stbd);
+          scene.add(boat);
+        }
+        // traffic: headlights one way, taillights the other, along the far-shore road
+        const CARS = mobile ? 14 : 24;
+        const carGeo = new THREE.PlaneGeometry(0.7, 0.35);
+        geos.push(carGeo);
+        const heads = new THREE.InstancedMesh(carGeo, white, CARS);
+        const tails = new THREE.InstancedMesh(carGeo, tail, CARS);
+        heads.frustumCulled = tails.frustumCulled = false;
+        const carSeed: [number, number][] = Array.from({ length: CARS * 2 }, () => [
+          rnd() * 520,
+          7 + rnd() * 6,
+        ]);
+        scene.add(heads, tails);
+        // a plane crossing the sky, blinking
+        const plane = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), red);
+        geos.push(plane.geometry);
+        scene.add(plane);
+        const carM = new THREE.Matrix4();
+        const life = (t: number) => {
+          // the boat crosses behind the villa every few minutes, bobbing on the water
+          const bx = ((t * 2.2) % 420) - 210;
+          boat.position.set(bx, 0.05 + Math.sin(t * 0.8) * 0.06, -88);
+          boat.rotation.set(Math.sin(t * 0.6) * 0.02, 0, Math.sin(t * 0.9) * 0.025);
+          for (let i = 0; i < CARS; i++) {
+            const [o, v] = carSeed[i]!;
+            carM.makeTranslation(((o + t * v) % 520) - 260, 1.1, -149);
+            heads.setMatrixAt(i, carM);
+            const [o2, v2] = carSeed[CARS + i]!;
+            carM.makeTranslation(260 - ((o2 + t * v2) % 520), 1.1, -149.6);
+            tails.setMatrixAt(i, carM);
+          }
+          heads.instanceMatrix.needsUpdate = tails.instanceMatrix.needsUpdate = true;
+          plane.position.set(((t * 9) % 900) - 450, 95, -320);
+          plane.visible = t % 1.4 < 0.12; // a short blink every 1.4 s
+          // the night sky turns, slowly
+          scene.backgroundRotation.y = t * 0.0025;
+        };
+
+        // ---------- fireflies in the garden, dust motes in the warm indoor light ----------
+        // Each particle drifts and pulses in the vertex shader (no CPU work per frame).
+        const pScale = { value: 400 }; // pixels per metre at 1 m, set from the camera each frame
+        const motes = (
+          n: number,
+          box: [number, number, number, number, number, number], // x0 x1 y0 y1 z0 z1
+          o: { size: number; color: [number, number, number]; drift: number; blink: number },
+        ) => {
+          const pos = new Float32Array(n * 3),
+            seed = new Float32Array(n * 3);
+          for (let i = 0; i < n; i++) {
+            pos[i * 3] = lerp(box[0], box[1], rnd());
+            pos[i * 3 + 1] = lerp(box[2], box[3], rnd());
+            pos[i * 3 + 2] = lerp(box[4], box[5], rnd());
+            seed[i * 3] = 0.2 + rnd() * 0.6;
+            seed[i * 3 + 1] = rnd() * 6.28;
+            seed[i * 3 + 2] = o.drift * (0.4 + rnd() * 0.6);
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+          g.setAttribute("seed", new THREE.BufferAttribute(seed, 3));
+          geos.push(g);
+          const on = { value: 0 };
+          const mat = new THREE.ShaderMaterial({
+            uniforms: {
+              uTime,
+              uScale: pScale,
+              uOn: on,
+              uSize: { value: o.size },
+              uBlink: { value: o.blink },
+              uColor: { value: new THREE.Color(...o.color) },
+            },
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            vertexShader: /* glsl */ `
+              uniform float uTime, uScale, uSize, uBlink;
+              attribute vec3 seed;
+              varying float vA;
+              void main() {
+                float t = uTime * seed.x;
+                vec3 p = position + vec3(sin(t + seed.y), sin(t * 0.7 + seed.y * 1.7) * 0.6, cos(t * 0.8 + seed.y)) * seed.z;
+                vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                gl_Position = projectionMatrix * mv;
+                gl_PointSize = max(1.0, uSize * uScale / -mv.z);
+                // blink: fireflies flash on and off; dust just shimmers gently
+                float b = 0.5 + 0.5 * sin(uTime * (0.8 + seed.x * 2.0) + seed.y * 3.0);
+                vA = mix(0.55 + 0.45 * b, pow(b, 6.0), uBlink);
+              }`,
+            fragmentShader: /* glsl */ `
+              uniform vec3 uColor;
+              uniform float uOn;
+              varying float vA;
+              void main() {
+                float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
+                gl_FragColor = vec4(uColor * a * vA * uOn, a * vA * uOn);
+              }`,
+          });
+          lifeMats2.push(mat);
+          const pts = new THREE.Points(g, mat);
+          scene.add(pts);
+          return on;
+        };
+        const lifeMats2: T.Material[] = [];
+        const firefliesOn = motes(mobile ? 40 : 70, [-30, 30, G + 0.4, G + 2.6, -24, 5], {
+          size: 0.07,
+          color: [2.2, 3, 0.9],
+          drift: 0.9,
+          blink: 1,
+        });
+        const dustOn = motes(mobile ? 140 : 260, [-9.2, 3.8, GF + 0.2, S1 - 0.45, -9.6, -0.3], {
+          size: 0.012,
+          color: [1.6, 1.25, 0.85],
+          drift: 0.35,
+          blink: 0,
+        });
+
         // ---------- light ----------
         const moon = new THREE.DirectionalLight(0x9fb6ff, 0.9);
         moon.position.set(-40, 60, 30);
@@ -1115,6 +1552,11 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const poolLight = new THREE.PointLight(0x3fd4ff, 9, 10, 1.6);
         poolLight.position.set(-7.3, G + 0.9, 3);
         scene.add(poolLight);
+        // the fire's light on the room: warm, low, never quite still
+        const fireLight = new THREE.PointLight(0xff8a3a, 0, 6.5, 2);
+        fireLight.position.set(3.1, GF + 0.7, -2);
+        scene.add(fireLight);
+        const firePos = new THREE.Vector3(3.4, GF + 0.6, -2);
 
         // ---------- night sky HDRI: background, reflections, moonlit ambience ----------
         const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1161,31 +1603,42 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           ["paver", "travertine", 0.7, [3.1, 2.75, 2.3]],
           ["grass", "lawn", 0.8, [0.22, 0.42, 0.2]],
         ];
+        const pbrJobs: Promise<unknown>[] = [];
         for (const [name, key, ns, tint] of PBR)
-          Promise.all([
-            load(`/textures/${name}_diff.webp`, true),
-            load(`/textures/${name}_nor.webp`, false),
-            load(`/textures/${name}_rough.webp`, false),
-          ])
-            .then(([map, normalMap, roughnessMap]) => {
-              const m = M[key] as T.MeshStandardMaterial;
-              m.map = map;
-              m.normalMap = normalMap;
-              m.normalScale.set(ns, ns);
-              m.roughnessMap = roughnessMap;
-              m.roughness = 1;
-              m.color.setRGB(...tint);
-              // the plaster scan's fine grain doubles as fired-clay texture on the bricks
-              if (name === "plaster")
-                for (const b of [brickMat, heroMat]) {
-                  b.normalMap = normalMap;
-                  b.normalScale.set(1.4, 1.4);
-                  b.needsUpdate = true;
+          pbrJobs.push(
+            Promise.all([
+              load(`/textures/${name}_diff.webp`, true),
+              load(`/textures/${name}_nor.webp`, false),
+              load(`/textures/${name}_rough.webp`, false),
+            ])
+              .then(([map, normalMap, roughnessMap]) => {
+                const m = M[key] as T.MeshStandardMaterial;
+                m.map = map;
+                m.normalMap = normalMap;
+                m.normalScale.set(ns, ns);
+                m.roughnessMap = roughnessMap;
+                m.roughness = 1;
+                m.color.setRGB(...tint);
+                // the plaster scan's fine grain doubles as fired-clay texture on the bricks
+                if (name === "plaster")
+                  for (const b of [brickMat, heroMat]) {
+                    b.normalMap = normalMap;
+                    b.normalScale.set(1.4, 1.4);
+                    b.needsUpdate = true;
+                  }
+                // indoors the same oak is sealed and polished: it catches the lamps and the fire
+                if (name === "deck") {
+                  const polished = m.clone();
+                  polished.roughness = 0.42;
+                  polished.envMapIntensity = 1.3;
+                  floorMesh.material = polished;
+                  interiorMats.push(polished);
                 }
-              m.needsUpdate = true;
-              if (reduced) render();
-            })
-            .catch(() => {}); // offline: plain colours remain
+                m.needsUpdate = true;
+                if (reduced) render();
+              })
+              .catch(() => {}),
+          ); // offline: plain colours remain
 
         // ---------- real 3D models: furniture, plants, shrubs and trees ----------
         const gltf = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
@@ -1226,6 +1679,13 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               sw.host.add(m);
               sw.host.material = hiddenMat;
               for (const a of sw.also) a.material = hiddenMat;
+              // garden shrubs sway a little in the breeze (indoor plants stay still)
+              if (sw.model.startsWith("shrub"))
+                m.traverse((o) => {
+                  const mat = (o as T.Mesh).material as T.Material | undefined;
+                  if (mat && !mat.customProgramCacheKey().startsWith("nature"))
+                    nature(mat, 0.03, false);
+                });
               if (reduced) render();
             })
             .catch(() => {}); // keep the placeholder shape
@@ -1238,9 +1698,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               o.castShadow = false;
               const mat = (o as T.Mesh).material as T.MeshStandardMaterial | undefined;
               if (!mat) return;
-              mat.onBeforeCompile = uplight; // the same warm uplight as the fallback canopies
+              // the same wind and warm uplight as the fallback canopies
+              nature(mat, 0.012, true);
               mat.transparent = false; // leaves are modelled, not alpha cards
-              mat.needsUpdate = true;
             });
             for (const { t, s, rot } of trees) {
               for (const c of t.children) c.visible = false;
@@ -1252,6 +1712,52 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             if (reduced) render();
           })
           .catch(() => {}); // keep the code-made trees
+
+        // ---------- baked light (Blender): bounce light + ambient occlusion ----------
+        let bake: { mats: T.MeshStandardMaterial[]; scale: number } | null = null;
+        const skipBake = import.meta.env.DEV && location.search.includes("nobake"); // A/B in dev
+        void import("./luxury-bake")
+          .then(({ applyBake }) =>
+            skipBake ? null : applyBake(THREE, scene, gltf, loader, Promise.allSettled(pbrJobs)),
+          )
+          .then((r) => {
+            if (disposed || !r) return;
+            bake = r;
+            if (import.meta.env.DEV)
+              console.info(`[bake] lightmaps on ${r.applied} surfaces, ${r.skipped} skipped`);
+            if (reduced) render();
+          })
+          .catch((e: unknown) => {
+            // no bake files: real-time lighting only
+            if (import.meta.env.DEV) console.warn("[bake] not applied:", e);
+          });
+        // dev only: `?bake-export` exposes window.__luxBakeExport() to send the finished
+        // villa to the local bake pipeline (see luxury-bake.ts)
+        if (import.meta.env.DEV && new URLSearchParams(location.search).has("bake-export"))
+          (window as unknown as { __luxBakeExport: () => Promise<unknown> }).__luxBakeExport =
+            async () => {
+              const { exportForBake } = await import("./luxury-bake");
+              const c = (hex: number) => new THREE.Color(hex);
+              return exportForBake(THREE, scene, {
+                emitters: new Map<T.Material, { color: T.Color; strength: number }>([
+                  [M.led, { color: c(0xffd2a0), strength: 5 }],
+                  [M.lamp, { color: c(0xffc98a), strength: 7 }],
+                  [lampShade, { color: c(0xffc98a), strength: 1.6 }],
+                  [roomMat, { color: c(0xffb070), strength: 1.2 }],
+                  [M.poolWater, { color: c(0x14b8e6), strength: 1.1 }],
+                  [fireMat, { color: c(0xff8a3a), strength: 4 }],
+                ]),
+                // the brick wall is instanced: a solid proxy stands in for it
+                occluders: [
+                  {
+                    box: [WALL.x0, WALL.x1, WALL.y0, WALL.y1, WALL.z0, WALL.z1],
+                    color: new THREE.Color(0.32, 0.11, 0.06),
+                  },
+                ],
+                lights: [...villaLights.map(([l]) => l as T.PointLight), poolLight, fireLight],
+                endpoint: "http://127.0.0.1:8765",
+              });
+            };
 
         // ---------- post-processing ----------
         let composer: InstanceType<typeof EffectComposer> | null = null;
@@ -1337,6 +1843,13 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           tmx = 0,
           tmy = 0;
         let lastActivity = performance.now();
+        // look around: once scrolling pauses, the mouse turns your head (fine pointers only;
+        // on touch screens a finger is busy scrolling)
+        let lastScrollAt = 0,
+          lookAmt = 0;
+        const finePointer = window.matchMedia("(pointer: fine)").matches;
+        const lookDir = new THREE.Vector3(),
+          lookRight = new THREE.Vector3();
         // Story progress is pinned to the page, not spread evenly over it: an element with
         // `data-stage-p="0.4"` holds progress 0.4 at the moment its centre crosses the
         // viewport centre. The story starts once the hero photo is ~45% scrolled away, and
@@ -1500,10 +2013,26 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           my += (tmy - my) * (reduced ? 0 : 0.04);
           lakeTime.value = t;
           if (grade) grade.uniforms["time"]!.value = t;
+          uTime.value = t;
+          if (!reduced) life(t);
           build(Math.min(1, p / EXT), t);
           door.position.x =
             (DOOR.x0 + DOOR.x1) / 2 + ease(win(p, 0.79, 0.82)) * (DOOR.x1 - DOOR.x0 - 0.05);
-          fireMat.emissiveIntensity = 4 * win(p, 0.3, 0.45);
+          // the fire is lit with the villa's lights, and flickers
+          fireOn.value = win(Math.min(1, p / EXT), 0.55, 0.68);
+          const flicker =
+            0.75 + 0.15 * Math.sin(t * 13.1) * Math.sin(t * 7.3) + 0.1 * Math.sin(t * 23.7 + 1.3);
+          fireMat.emissiveIntensity = 4 * fireOn.value * flicker;
+          fireLight.intensity = 3.2 * fireOn.value * flicker;
+          // fireflies once the garden has grown; dust motes once the lights are on
+          firefliesOn.value = win(Math.min(1, p / EXT), 0.74, 0.88) * (1 - win(p, 0.84, 0.88));
+          dustOn.value = fireOn.value * (0.35 + 0.65 * win(p, 0.8, 0.84));
+          pScale.value =
+            (size().h * renderer.getPixelRatio()) /
+            2 /
+            Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+          steam.on.value = fireOn.value;
+          steam.scale.value = pScale.value;
           // indoors: no lake reflection to render once the camera faces the back of the house
           lake.visible = p < 0.86;
           const outdoors = 1 - win(p, 0.76, 0.8); // mouse lean, drift, pull-back fade out
@@ -1533,6 +2062,25 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           right.subVectors(camPos, look).cross(camera.up).normalize();
           camPos.addScaledVector(right, (mx * 1.6 + Math.sin(t * 0.11) * 0.5) * outdoors);
           camPos.y = Math.max(0.9, camPos.y + (-my * 0.8 + Math.sin(t * 0.15) * 0.15) * outdoors);
+          // a person holding the camera: constant slight breathing, and indoors a gentle step
+          // rhythm while you scroll (walking); both settle for the zoom into the laptop
+          const hand = 1 - win(p, ZOOM, 0.97);
+          camPos.x += (Math.sin(t * 0.9) * 0.6 + Math.sin(t * 2.3 + 1.7) * 0.25) * 0.018 * hand;
+          camPos.y += (Math.sin(t * 1.1 + 1) * 0.6 + Math.sin(t * 2.9) * 0.2) * 0.014 * hand;
+          const walking = Math.min(1, Math.abs(target - p) * 60) * (1 - outdoors) * hand;
+          camPos.y += Math.sin(t * 7.2) * 0.022 * walking;
+          camPos.x += Math.sin(t * 3.6) * 0.012 * walking;
+          // look around while paused: yaw up to ~26°, pitch up to ~13°, easing in and out
+          const idle = !reduced && finePointer && performance.now() - lastScrollAt > 1100;
+          lookAmt += ((idle ? 1 : 0) - lookAmt) * 0.05;
+          if (lookAmt > 0.001) {
+            lookDir.subVectors(look, camPos);
+            const dist = lookDir.length();
+            lookDir.applyAxisAngle(camera.up, -mx * 0.9 * lookAmt * hand);
+            lookRight.crossVectors(lookDir, camera.up).normalize();
+            lookDir.applyAxisAngle(lookRight, -my * 0.45 * lookAmt * hand);
+            look.copy(camPos).addScaledVector(lookDir.normalize(), dist);
+          }
 
           // the zoom: along the screen's facing direction to the distance at which it covers
           // the whole viewport, then hand the view to the page (the contact form arrives next)
@@ -1553,6 +2101,17 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           }
           camera.position.copy(camPos);
           camera.lookAt(look);
+          // feed the ambient sound: indoors past the door, louder fire as you pass it,
+          // silence as the contact form arrives
+          ambienceMix.indoor = win(p, 0.81, 0.835);
+          const fireD = camPos.distanceTo(firePos);
+          ambienceMix.fire = fireOn.value * ambienceMix.indoor * (1 - clamp01((fireD - 1.5) / 7));
+          ambienceMix.duck = win(p, 0.95, 0.99);
+          ambienceMix.walking = walking;
+          ambienceMix.door = ease(win(p, 0.79, 0.82));
+          camera.rotateZ(
+            (Math.sin(t * 0.7) * 0.0035 + Math.sin(t * 3.6) * 0.0025 * walking) * hand,
+          );
 
           // wide screens: hold the villa right of centre while the hero text is up
           const { w, h } = size();
@@ -1562,6 +2121,21 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
           // last moment: the canvas fades to the page's own background as the form arrives
           if (fadeArmed) renderer.domElement.style.opacity = String(1 - win(p, 0.975, 0.998));
+
+          // baked light: bounce arrives with the villa's lights, AO once the structure is up
+          // (both baked for the finished, lit villa). The lightmap is gamma-encoded per
+          // BakeMeta; π converts Cycles' diffuse light pass to three's irradiance.
+          if (bake) {
+            const qe = Math.min(1, p / EXT);
+            // ×2.5 over the physical value: the real-time lamps are stronger than Blender's
+            // versions of them, and the bounce should hold its own next to them
+            const li = bake.scale * Math.PI * 2.5 * win(qe, 0.55, 0.68);
+            const ai = 0.9 * win(qe, 0.48, 0.62);
+            for (const m of bake.mats) {
+              m.lightMapIntensity = li;
+              m.aoMapIntensity = ai;
+            }
+          }
 
           if (composer) composer.render();
           else renderer.render(scene, camera);
@@ -1614,6 +2188,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           render();
         };
         const onScroll = () => {
+          lastScrollAt = performance.now();
           readScroll();
           if (reduced) render();
         };
@@ -1674,6 +2249,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           });
           wall.dispose();
           bookMesh.dispose();
+          lifeMats.forEach((m) => m.dispose());
+          lifeMats2.forEach((m) => m.dispose());
+          heads.dispose();
+          tails.dispose();
           roomTex.dispose();
           realTex.forEach((t) => t.dispose());
           lake.dispose();
