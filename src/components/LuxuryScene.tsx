@@ -2491,17 +2491,17 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
                 vec3 glow = wc * (0.55 + 0.9 * cH(cell + 9.1)) * lit * mask;
                 // far away the grid is finer than a pixel: show its average glow (no shimmer)
                 float far = smoothstep(0.3, 0.7, max(fw.x, fw.y));
-                vec3 avg = mix(vec3(1.0, 0.76, 0.5), vec3(0.82, 0.9, 1.0), off) * vB.z * 0.42 * side * rows;
+                vec3 avg = mix(vec3(1.0, 0.76, 0.5), vec3(0.82, 0.9, 1.0), off) * vB.z * 0.28 * side * rows;
                 glow = mix(glow, avg, far);
                 diffuseColor.rgb *= 1.0 - 0.6 * mask * (1.0 - far);
-                // street level: lit shopfronts and lobbies
-                float shop = side * step(0.5, vLp.y) * step(vLp.y, 3.4)
-                  * (0.35 + 0.65 * cH(vec2(floor((along + vB.x * 50.0) / 5.0), vB.x)));
+                // street level: some shopfronts and lobbies still lit (not a continuous band)
+                float sh = cH(vec2(floor((along + vB.x * 50.0) / 5.0), vB.x));
+                float shop = side * step(0.5, vLp.y) * step(vLp.y, 3.4) * step(0.45, sh) * sh;
                 // some towers wear a lit crown
                 float crown = vB.w * side * smoothstep(vTall - 2.8, vTall - 2.6, vLp.y)
                   * (1.0 - smoothstep(vTall - 1.0, vTall - 0.8, vLp.y));
-                totalEmissiveRadiance += glow * 1.5 + shop * vec3(1.0, 0.72, 0.42) * 0.9
-                  + crown * mix(vec3(1.0, 0.78, 0.45), vec3(0.6, 0.85, 1.0), off) * 2.2;
+                totalEmissiveRadiance += glow * 0.9 + shop * vec3(1.0, 0.72, 0.42) * 0.4
+                  + crown * mix(vec3(1.0, 0.78, 0.45), vec3(0.6, 0.85, 1.0), off) * 1.3;
               }`,
             )
             .replace("#include <fog_fragment>", hazeChunk);
@@ -2599,7 +2599,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             block(M.steel, x0, x1, y, y + 0.04, 5.9, 5.94, 1, false);
         }
         const cityLamp = new THREE.MeshBasicMaterial({ color: 0xffd9a8, fog: false });
-        cityLamp.color.multiplyScalar(3);
+        cityLamp.color.multiplyScalar(1.8);
         cityMats.push(cityLamp);
         {
           const post: T.Matrix4[] = [],
@@ -2666,9 +2666,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               vec4 mv = modelViewMatrix * vec4(position, 1.0);
               gl_Position = projectionMatrix * mv;
               float d = -mv.z;
-              gl_PointSize = clamp(aS * uScale / d, 1.5, 24.0);
+              gl_PointSize = clamp(aS * 0.8 * uScale / d, 1.5, 14.0);
               float blink = aC.w > 0.5 ? step(0.5, fract(uTime * 0.55 + position.x * 0.0131)) : 1.0;
-              vC = aC.rgb * blink * mix(1.0, 0.3, 1.0 - exp(-d * 0.0035));
+              vC = aC.rgb * 0.6 * blink * mix(1.0, 0.3, 1.0 - exp(-d * 0.0035));
             }`,
           fragmentShader: /* glsl */ `
             varying vec3 vC;
@@ -2730,8 +2730,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               vec4 mv = modelViewMatrix * vec4(p, 1.0);
               gl_Position = projectionMatrix * mv;
               float d = -mv.z;
-              gl_PointSize = clamp(0.55 * uScale / d, 1.4, 16.0);
-              vC = aCol * mix(1.0, 0.3, 1.0 - exp(-d * 0.0035));
+              gl_PointSize = clamp(0.45 * uScale / d, 1.4, 10.0);
+              vC = aCol * 0.7 * mix(1.0, 0.3, 1.0 - exp(-d * 0.0035));
             }`,
           fragmentShader: /* glsl */ `
             varying vec3 vC;
@@ -2754,7 +2754,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         }
         // the city's glow on the low sky, warmest over the city side
         const domeMat = new THREE.ShaderMaterial({
-          uniforms: { uGlow: { value: new THREE.Color(0.11, 0.055, 0.026) } },
+          uniforms: { uGlow: { value: new THREE.Color(0.075, 0.04, 0.02) } },
           side: THREE.BackSide,
           transparent: true,
           depthWrite: false,
@@ -3083,7 +3083,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             composer.addPass(ao);
             aoPass = ao;
           }
-          bloom = new UnrealBloomPass(new THREE.Vector2(s0.w, s0.h), 0.75, 0.55, 0.82);
+          // tight and only on the brightest highlights: lights glow without fogging the frame
+          bloom = new UnrealBloomPass(new THREE.Vector2(s0.w, s0.h), 0.5, 0.28, 0.9);
           composer.addPass(bloom);
           composer.addPass(new OutputPass());
           // Film grade, on the final sRGB image: a soft vignette, fine animated grain, warm
@@ -3233,7 +3234,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           const work = win(q, 0.02, 0.08) * (1 - win(q, 0.66, 0.74));
           workLight.intensity = 1.7 * work;
           workLight2.intensity = 1.1 * work;
-          site.flood.emissiveIntensity = 6 * work;
+          site.flood.emissiveIntensity = 3 * work;
 
           if (Math.abs(q - lastQ) < 1e-5) return; // nothing else moves while scroll is still
           lastQ = q;
@@ -3316,8 +3317,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           const led = win(q, 0.66, 0.72),
             on = win(q, 0.68, 0.78),
             poolOn = win(q, 0.8, 0.86);
-          M.led.emissiveIntensity = 5 * led;
-          M.lamp.emissiveIntensity = 7 * on;
+          M.led.emissiveIntensity = 3.4 * led;
+          M.lamp.emissiveIntensity = 5.5 * on;
           roomMat.color.setScalar(0.03 + 1.57 * on);
           M.poolWater.emissiveIntensity = 1.1 * poolOn;
           for (const [l, i] of villaLights) l.intensity = i * on;
