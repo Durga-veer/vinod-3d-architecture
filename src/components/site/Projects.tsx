@@ -21,7 +21,7 @@ export function Projects({ reduced }: { reduced: boolean }) {
     <SceneSection id="projects">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <SectionHeading kicker="03 · Projects" title="Featured work" />
+          <SectionHeading kicker="Projects" title="Featured work" />
         </div>
         <div
           role="group"

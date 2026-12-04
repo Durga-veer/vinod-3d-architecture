@@ -63,7 +63,9 @@ const PLATFORM_EXTENSIONS =
 
 // Returns a fresh database with every migration applied: supabase/migrations, then drizzle/migrations, each in file name order.
 export async function testDb() {
-  const dirs = ["supabase/migrations", "drizzle/migrations"].filter((d) => existsSync(join(process.cwd(), d)));
+  const dirs = ["supabase/migrations", "drizzle/migrations"].filter((d) =>
+    existsSync(join(process.cwd(), d)),
+  );
   if (dirs.length === 0) throw new Error("No supabase/migrations or drizzle/migrations folder");
   const db = new PGlite({ extensions: { btree_gist, citext, pgcrypto, uuid_ossp, vector } });
   // The live project's default grants, as the skill's default-grants query printed them.
@@ -74,7 +76,9 @@ export async function testDb() {
       .filter((f) => f.endsWith(".sql"))
       .sort()) {
       try {
-        await db.exec(readFileSync(join(process.cwd(), dir, file), "utf8").replace(PLATFORM_EXTENSIONS, ""));
+        await db.exec(
+          readFileSync(join(process.cwd(), dir, file), "utf8").replace(PLATFORM_EXTENSIONS, ""),
+        );
       } catch (error) {
         throw new Error(`Migration ${dir}/${file} failed: ${(error as Error).message}`);
       }
@@ -84,7 +88,10 @@ export async function testDb() {
 }
 
 export async function createUser(db: PGlite, email: string) {
-  const { rows } = await db.query<{ id: string }>("insert into auth.users (email) values ($1) returning id", [email]);
+  const { rows } = await db.query<{ id: string }>(
+    "insert into auth.users (email) values ($1) returning id",
+    [email],
+  );
   const [user] = rows;
   if (!user) throw new Error(`Inserting ${email} into auth.users returned no row`);
   return user.id;

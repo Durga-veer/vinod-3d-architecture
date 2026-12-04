@@ -28,7 +28,8 @@ export function SoundToggle() {
       onClick={toggle}
       aria-pressed={on}
       aria-label={on ? "Turn ambient sound off" : "Turn ambient sound on"}
-      className="sound-toggle glass fixed left-4 z-40 flex items-center gap-2.5 rounded-full px-4 py-3 text-xs uppercase tracking-[0.2em] text-foreground shadow-rim md:bottom-6 md:left-6"
+      // icon only on phones, where the dock and assistant button already crowd the screen
+      className="sound-toggle glass fixed left-4 z-40 flex items-center gap-2.5 rounded-full px-3.5 py-3 text-xs uppercase tracking-[0.2em] text-foreground shadow-rim md:bottom-6 md:left-6 md:px-4"
     >
       <span aria-hidden className={`sound-bars${on ? " is-on" : ""}`}>
         <i />
@@ -36,7 +37,7 @@ export function SoundToggle() {
         <i />
         <i />
       </span>
-      {on ? "Sound on" : "Sound"}
+      <span className="hidden md:inline">{on ? "Sound on" : "Sound"}</span>
     </button>
   );
 }

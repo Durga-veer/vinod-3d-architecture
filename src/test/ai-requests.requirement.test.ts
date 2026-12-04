@@ -13,7 +13,9 @@ describe("Only admins can read AI usage logs, and only the server can write them
   it("An admin can read AI usage entries", async () => {
     const admin = await createUser(db, "ai-admin-read@test.dev");
     await db.query("insert into public.user_roles (user_id, role) values ($1, 'admin')", [admin]);
-    await db.query("insert into public.ai_requests (user_id, feature) values ($1, 'lead_assist')", [admin]);
+    await db.query("insert into public.ai_requests (user_id, feature) values ($1, 'lead_assist')", [
+      admin,
+    ]);
 
     const { rows } = await asUser(db, admin, (tx) =>
       tx.query("select feature from public.ai_requests where user_id = $1", [admin]),
@@ -24,7 +26,10 @@ describe("Only admins can read AI usage logs, and only the server can write them
 
   it("A signed-in client cannot read their own AI usage entries", async () => {
     const client = await createUser(db, "ai-client-read@test.dev");
-    await db.query("insert into public.ai_requests (user_id, feature) values ($1, 'site_assistant')", [client]);
+    await db.query(
+      "insert into public.ai_requests (user_id, feature) values ($1, 'site_assistant')",
+      [client],
+    );
 
     const { rows } = await asUser(db, client, (tx) =>
       tx.query("select feature from public.ai_requests where user_id = $1", [client]),
@@ -34,9 +39,9 @@ describe("Only admins can read AI usage logs, and only the server can write them
   });
 
   it("A signed-out visitor cannot read AI usage entries", async () => {
-    await expect(asUser(db, null, (tx) => tx.query("select id from public.ai_requests"))).rejects.toThrow(
-      /permission denied/,
-    );
+    await expect(
+      asUser(db, null, (tx) => tx.query("select id from public.ai_requests")),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("An admin cannot insert an AI usage entry through client access", async () => {
@@ -45,14 +50,19 @@ describe("Only admins can read AI usage logs, and only the server can write them
 
     await expect(
       asUser(db, admin, (tx) =>
-        tx.query("insert into public.ai_requests (user_id, feature) values ($1, 'quote_wording')", [admin]),
+        tx.query("insert into public.ai_requests (user_id, feature) values ($1, 'quote_wording')", [
+          admin,
+        ]),
       ),
     ).rejects.toThrow(/permission denied/);
   });
 
   it("A signed-in client cannot update an AI usage entry", async () => {
     const client = await createUser(db, "ai-client-update@test.dev");
-    await db.query("insert into public.ai_requests (user_id, feature) values ($1, 'diary_polish')", [client]);
+    await db.query(
+      "insert into public.ai_requests (user_id, feature) values ($1, 'diary_polish')",
+      [client],
+    );
 
     await expect(
       asUser(db, client, (tx) =>
@@ -63,10 +73,14 @@ describe("Only admins can read AI usage logs, and only the server can write them
 
   it("A signed-in client cannot delete an AI usage entry", async () => {
     const client = await createUser(db, "ai-client-delete@test.dev");
-    await db.query("insert into public.ai_requests (user_id, feature) values ($1, 'lead_assist')", [client]);
+    await db.query("insert into public.ai_requests (user_id, feature) values ($1, 'lead_assist')", [
+      client,
+    ]);
 
     await expect(
-      asUser(db, client, (tx) => tx.query("delete from public.ai_requests where user_id = $1", [client])),
+      asUser(db, client, (tx) =>
+        tx.query("delete from public.ai_requests where user_id = $1", [client]),
+      ),
     ).rejects.toThrow(/permission denied/);
   });
 });

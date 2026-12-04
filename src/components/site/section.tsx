@@ -17,7 +17,7 @@ export function SceneSection({ id, children }: { id: string; children: ReactNode
   );
 }
 
-/** "02 · Services" kicker plus an optional section title, both revealed on scroll. */
+/** "Services" kicker plus an optional section title, both revealed on scroll. */
 export function SectionHeading({
   kicker,
   title,

@@ -30,14 +30,14 @@ export function Hero({ refs, reduced }: { refs: HeroRefs; reduced: boolean }) {
       </div>
       <div
         ref={refs.heroTextRef}
-        className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-16 will-change-transform [transform-style:preserve-3d]"
+        className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-36 will-change-transform md:pb-16 [transform-style:preserve-3d]"
       >
         <div className="parallax" style={vars({ "--d": 18 })}>
           <p
             className="hero-in text-sm uppercase tracking-[0.3em] text-primary"
             style={vars({ "--i": 0 })}
           >
-            Hyderabad · Telangana · Since 30+ years
+            Hyderabad · Telangana · 30+ years
           </p>
         </div>
         <div className="parallax" style={vars({ "--d": 34 })}>

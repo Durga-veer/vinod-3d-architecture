@@ -17,7 +17,7 @@ export function Contact({ reduced }: { reduced: boolean }) {
 
   return (
     <SceneSection id="quote">
-      <SectionHeading kicker="07 · Handover" title="Your keys, on time." size="lg" />
+      <SectionHeading kicker="Handover" title="Your keys, on time." size="lg" />
       <div data-reveal className="reveal mt-10">
         <div className="glass grid gap-6 rounded-2xl p-6 shadow-rim md:grid-cols-2 md:p-10">
           <div>

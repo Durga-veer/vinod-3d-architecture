@@ -1,5 +1,5 @@
 import { useServerFn } from "@tanstack/react-start";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
   AREA_MAX,
   AREA_MIN,
@@ -22,7 +22,7 @@ import { useSiteData } from "./SiteDataContext";
 export function EstimateSection({ reduced }: { reduced: boolean }) {
   return (
     <SceneSection id="estimate">
-      <SectionHeading kicker="05 · Plan your budget" title="What will your project cost?" />
+      <SectionHeading kicker="Plan your budget" title="What will your project cost?" />
       <div data-reveal className="reveal mt-10">
         <Estimator reduced={reduced} />
       </div>
@@ -173,7 +173,15 @@ export function Estimator({ reduced }: { reduced: boolean }) {
             <p className="text-xs uppercase tracking-[0.3em] text-primary">Estimated budget</p>
             {/* the visible figure counts up; screen readers get only the settled range */}
             <p className="mt-2 font-display text-4xl text-gradient-bronze md:text-5xl" aria-hidden>
-              {formatRange(tLo, tHi)}
+              {/* each amount stays whole; a narrow phone breaks the line after the dash */}
+              {formatRange(tLo, tHi)
+                .split(" – ")
+                .map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " – "}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </Fragment>
+                ))}
             </p>
             <p className="sr-only" aria-live="polite">
               {`Estimated budget ${range}, about ${est.months} to ${est.months + 2} months`}

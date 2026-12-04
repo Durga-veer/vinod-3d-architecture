@@ -135,7 +135,9 @@ export function SiteAssistant() {
             <Bubble role="assistant">{GREETING}</Bubble>
             {signedIn === false && (
               <div className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-xs">
-                <p className="mb-2">Sign in to chat with our AI assistant, or request a call back below.</p>
+                <p className="mb-2">
+                  Sign in to chat with our AI assistant, or request a call back below.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   <Link
                     to="/auth"
@@ -278,7 +280,9 @@ export function SiteAssistant() {
               maxLength={500}
               onChange={(e) => setInput(e.target.value)}
               disabled={signedIn === false}
-              placeholder={signedIn === false ? "Sign in to ask a question…" : "Type your question…"}
+              placeholder={
+                signedIn === false ? "Sign in to ask a question…" : "Type your question…"
+              }
               className="field flex-1 py-2 text-sm"
             />
             <button

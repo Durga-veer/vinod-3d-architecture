@@ -1157,7 +1157,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             g.fillText("SERVICES    PROJECTS    ESTIMATE    CONTACT", 560, 62);
             g.fillStyle = "#c89d66";
             g.font = `600 15px ${sans}`;
-            g.fillText("07 · HANDOVER", 56, 150);
+            g.fillText("HANDOVER", 56, 150);
             g.fillStyle = "#f4f1ec";
             g.font = `500 60px ${disp}`;
             g.fillText("Start your", 56, 226);

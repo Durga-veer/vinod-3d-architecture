@@ -12,7 +12,7 @@ export function WhyUs({ reduced }: { reduced: boolean }) {
   );
   return (
     <SceneSection id="why">
-      <SectionHeading kicker="04 · Why Vinod Constructions" />
+      <SectionHeading kicker="Why Vinod Constructions" />
       <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-4">
         {stats.map(([a, b], i) => (
           <div key={b} data-reveal className="reveal" style={vars({ "--i": i })}>

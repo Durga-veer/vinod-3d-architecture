@@ -5,7 +5,7 @@ import { SceneSection, SectionHeading } from "./section";
 export function Services({ reduced }: { reduced: boolean }) {
   return (
     <SceneSection id="services">
-      <SectionHeading kicker="02 · Services" title="What we build" />
+      <SectionHeading kicker="Services" title="What we build" />
       <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {services.map(([t, d], i) => (
           <div key={t} data-reveal className="reveal" style={vars({ "--i": i % 3 })}>
