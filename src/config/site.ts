@@ -165,6 +165,11 @@ export const interludes = {
   // `p` pins each caption to a moment of the homepage 3D story (LuxuryScene): the build
   // runs 0–0.78 (footings, frame, walls, finishes, garden, lights), the interior walk-through 0.78–0.94, the laptop zoom into Contact 0.94–1
   foundation: {
+    rail: "Foundation",
+    stats: [
+      [12, "Footings"],
+      [12, "Column cages"],
+    ],
     p: 0.05,
     n: "02",
     title: "Every home starts below ground.",
@@ -172,6 +177,12 @@ export const interludes = {
     points: ["Site survey", "RCC footings", "Plinth beams"],
   },
   structure: {
+    rail: "Frame",
+    stats: [
+      [20, "Columns cast"],
+      [2, "Slabs poured"],
+      [1, "Tower crane"],
+    ],
     p: 0.2,
     n: "03",
     title: "A frame engineered to last.",
@@ -180,6 +191,11 @@ export const interludes = {
     align: "right",
   },
   brickwork: {
+    rail: "Walls",
+    stats: [
+      [1022, "Bricks, course by course"],
+      [2, "Floors of walls"],
+    ],
     p: 0.36,
     n: "04",
     title: "Brick by brick, course by course.",
@@ -187,6 +203,7 @@ export const interludes = {
     points: ["Quality bricks", "Plumb & level checks", "Proper curing"],
   },
   finishing: {
+    rail: "Finishes",
     p: 0.52,
     n: "05",
     title: "Finished in stone, timber and glass.",
@@ -195,6 +212,7 @@ export const interludes = {
     align: "right",
   },
   landscaping: {
+    rail: "Garden",
     p: 0.66,
     n: "06",
     title: "Landscaped, lit and ready.",
@@ -202,6 +220,11 @@ export const interludes = {
     points: ["Lawns & trees", "Pool deck", "Driveway"],
   },
   handover: {
+    rail: "Handover",
+    stats: [
+      [30, "Years building", "+"],
+      [1, "Team, footings to keys"],
+    ],
     p: 0.76,
     n: "07",
     title: "Lights on. Welcome home.",
@@ -210,6 +233,7 @@ export const interludes = {
     align: "right",
   },
   inside: {
+    rail: "Inside",
     p: 0.86,
     n: "08",
     title: "Step inside. Every finish, exactly as planned.",

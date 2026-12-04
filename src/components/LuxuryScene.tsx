@@ -40,6 +40,7 @@ const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
 export default function LuxuryScene({ reduced }: { reduced: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const turnHint = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -566,8 +567,120 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         // matrices are animated from story progress, so bounds computed up front are wrong
         wall.frustumCulled = false;
         scene.add(wall);
-        const heroMat = std({ color: 0xb25a34, roughness: 0.8 });
-        const heroBrick = new THREE.Mesh(new RoundedBoxGeometry(BW, BH, BL, 3, 0.03), heroMat);
+        // fired clay up close: sand grain, dark iron spots, pale lime specks, fire-flash
+        // blotches and small pits, painted once into a colour map and a bump-derived normal
+        // map (own seeded random, so the scene's other random layouts stay as they were)
+        const clay = (() => {
+          const N = 512;
+          let seed = 7;
+          const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+          const col = new Float32Array(N * N),
+            hgt = new Float32Array(N * N);
+          // smooth, non-repeating value noise (tiles across the texture edge)
+          const noise = (cells: number) => {
+            const g = Array.from({ length: cells * cells }, r);
+            const at = (x: number, y: number) =>
+              g[((y + cells) % cells) * cells + ((x + cells) % cells)]!;
+            return (x: number, y: number) => {
+              const fx = (x / N) * cells,
+                fy = (y / N) * cells;
+              const x0 = Math.floor(fx),
+                y0 = Math.floor(fy);
+              const tx = fx - x0,
+                ty = fy - y0;
+              const sx = tx * tx * (3 - 2 * tx),
+                sy = ty * ty * (3 - 2 * ty);
+              const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+              const bot = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+              return top + (bot - top) * sy - 0.5;
+            };
+          };
+          const n3 = noise(3),
+            n7 = noise(7),
+            n17 = noise(17),
+            n41 = noise(41),
+            n97 = noise(97);
+          for (let y = 0; y < N; y++)
+            for (let x = 0; x < N; x++) {
+              const i = y * N + x;
+              // kiln mottling at a few scales, then fine sand grain
+              col[i] =
+                0.9 + n3(x, y) * 0.16 + n7(x, y) * 0.1 + n17(x, y) * 0.05 + (r() - 0.5) * 0.05;
+              hgt[i] = n41(x, y) * 0.5 + n97(x, y) * 0.45 + (r() - 0.5) * 0.25;
+            }
+          const dab = (n: number, rad: number, dc: number, dh: number) => {
+            for (let k = 0; k < n; k++) {
+              const cx = r() * N,
+                cy = r() * N,
+                rr = rad * (0.4 + r());
+              for (let y = Math.floor(cy - rr); y <= cy + rr; y++)
+                for (let x = Math.floor(cx - rr); x <= cx + rr; x++) {
+                  const d = Math.hypot(x - cx, y - cy) / rr;
+                  if (d > 1) continue;
+                  const i = ((y + N) % N) * N + ((x + N) % N),
+                    f = 1 - d * d;
+                  col[i]! += dc * f;
+                  hgt[i]! += dh * f;
+                }
+            }
+          };
+          dab(160, 1.3, -0.22, -0.5); // iron spots
+          dab(90, 1.1, 0.14, 0.2); // lime and sand specks
+          dab(70, 3, -0.04, -1.4); // shallow pits
+          dab(70, 26, -0.09, 0); // fire flash: darker, purplish patches from the kiln
+          dab(30, 40, 0.06, 0); // and paler, under-fired ones
+          const img = (fill: (i: number, d: Uint8ClampedArray, o: number) => void) => {
+            const c = document.createElement("canvas");
+            c.width = c.height = N;
+            const g = c.getContext("2d")!;
+            const im = g.createImageData(N, N);
+            for (let i = 0; i < N * N; i++) {
+              fill(i, im.data, i * 4);
+              im.data[i * 4 + 3] = 255;
+            }
+            g.putImageData(im, 0, 0);
+            return c;
+          };
+          // detail map: neutral around white, so each brick's own clay colour shows through
+          const map = new THREE.CanvasTexture(
+            img((i, d, o) => {
+              const v = Math.max(0, Math.min(1, col[i]!));
+              d[o] = 255 * v;
+              d[o + 1] = 255 * Math.pow(v, 1.12);
+              d[o + 2] = 255 * Math.pow(v, 1.3);
+            }),
+          );
+          map.colorSpace = THREE.SRGBColorSpace;
+          const at = (x: number, y: number) => hgt[((y + N) % N) * N + ((x + N) % N)]!;
+          const normalMap = new THREE.CanvasTexture(
+            img((i, d, o) => {
+              const x = i % N,
+                y = (i / N) | 0;
+              const dx = (at(x + 1, y) - at(x - 1, y)) * 1.4,
+                dy = (at(x, y + 1) - at(x, y - 1)) * 1.4;
+              const l = Math.hypot(dx, dy, 1);
+              d[o] = 128 + (-dx / l) * 127;
+              d[o + 1] = 128 + (dy / l) * 127;
+              d[o + 2] = 128 + (1 / l) * 127;
+            }),
+          );
+          for (const t of [map, normalMap]) {
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.anisotropy = 4;
+          }
+          return { map, normalMap };
+        })();
+        brickMat.map = clay.map;
+        brickMat.normalMap = clay.normalMap;
+        brickMat.normalScale.set(0.6, 0.6);
+        const heroMat = std({
+          color: 0x8c3d26,
+          roughness: 0.9,
+          map: clay.map,
+          normalMap: clay.normalMap,
+          normalScale: new THREE.Vector2(1.6, 1.6),
+        });
+        const heroBrick = new THREE.Mesh(new RoundedBoxGeometry(BW, BH, BL, 4, 0.025), heroMat);
         geos.push(heroBrick.geometry);
         heroBrick.castShadow = true;
         scene.add(heroBrick);
@@ -2810,9 +2923,15 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         };
         // story lighting: a tight warm spot on the hero brick, then the site floodlights on
         // their two masts, cool and bright, for the night shift (no shadows: they cost little)
-        const heroSpot = new THREE.SpotLight(0xffd3a1, 5, 0, 0.14, 0.75, 0);
+        const heroSpot = new THREE.SpotLight(0xffe0c2, 5, 0, 0.14, 0.75, 0);
         heroSpot.position.set(-11, 9, 9); // from the side, so the brick shows its form
         heroSpot.target.position.copy(HERO);
+        // a cool rim light from behind, as in a product shot: it traces the brick's edges and
+        // lifts it off the dark plot
+        const heroRim = new THREE.SpotLight(0xbcd4ff, 3, 0, 0.22, 0.9, 0);
+        heroRim.position.set(-8.6, 4.4, 2.1);
+        heroRim.target.position.copy(HERO);
+        scene.add(heroRim, heroRim.target);
         const workLight = new THREE.SpotLight(0xe8efff, 0, 0, 0.62, 0.75, 0);
         workLight.position.set(10.6, G + 9.2, 5.2);
         workLight.target.position.set(-2, 2.5, -4);
@@ -3065,6 +3184,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         let bloom: InstanceType<typeof UnrealBloomPass> | null = null;
         let aoPass: InstanceType<typeof GTAOPass> | null = null;
         let grade: InstanceType<typeof ShaderPass> | null = null;
+        let dof: InstanceType<typeof ShaderPass> | null = null;
         if (!lowPower) {
           composer = new EffectComposer(renderer);
           composer.addPass(new RenderPass(scene, camera));
@@ -3082,6 +3202,57 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             ao.blendIntensity = 0.8;
             composer.addPass(ao);
             aoPass = ao;
+            // depth of field, as a real lens focused on what the shot is about: reuses the
+            // depth the AO pass already renders (no extra scene pass). A gather blur whose
+            // radius is each pixel's circle of confusion; sharp foreground pixels are kept
+            // out of a blurred background so edges stay clean.
+            dof = new ShaderPass({
+              uniforms: {
+                tDiffuse: { value: null },
+                tDepth: { value: ao.depthTexture },
+                near: { value: 0.3 },
+                far: { value: 1200 },
+                focus: { value: 10 },
+                strength: { value: 0 },
+                maxPx: { value: 9 },
+                res: { value: new THREE.Vector2(s0.w, s0.h) },
+              },
+              vertexShader: /* glsl */ `
+                varying vec2 vUv;
+                void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+              fragmentShader: /* glsl */ `
+                #include <packing>
+                uniform sampler2D tDiffuse, tDepth;
+                uniform float near, far, focus, strength, maxPx;
+                uniform vec2 res;
+                varying vec2 vUv;
+                float dist(vec2 uv) {
+                  return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, near, far);
+                }
+                float coc(float z) {
+                  return clamp(abs(z - focus) / max(z, 0.01) * strength, 0.0, 1.0) * maxPx;
+                }
+                void main() {
+                  vec4 c0 = texture2D(tDiffuse, vUv);
+                  float z0 = dist(vUv);
+                  float r = coc(z0);
+                  if (r < 0.5) { gl_FragColor = c0; return; }
+                  vec3 sum = c0.rgb;
+                  float wsum = 1.0;
+                  for (int i = 1; i < 28; i++) {
+                    float fi = float(i);
+                    float a = fi * 2.39996; // golden angle: an even disc of taps
+                    vec2 o = vec2(cos(a), sin(a)) * sqrt(fi / 28.0) * r / res;
+                    float zs = dist(vUv + o);
+                    // nearer, sharper pixels don't smear into the blur behind them
+                    float w = zs >= z0 - 0.3 ? 1.0 : clamp(coc(zs) / r, 0.0, 1.0);
+                    sum += texture2D(tDiffuse, vUv + o).rgb * w;
+                    wsum += w;
+                  }
+                  gl_FragColor = vec4(sum / wsum, c0.a);
+                }`,
+            });
+            composer.addPass(dof);
           }
           // tight and only on the brightest highlights: lights glow without fogging the frame
           bloom = new UnrealBloomPass(new THREE.Vector2(s0.w, s0.h), 0.5, 0.28, 0.9);
@@ -3150,6 +3321,37 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         let lastScrollAt = 0,
           lookAmt = 0;
         const finePointer = window.matchMedia("(pointer: fine)").matches;
+        // drag to turn the finished villa (mouse and pen, at the handover shot): the camera
+        // swings around it while the button is held, and eases back once you scroll on
+        let orbit = 0,
+          orbitTarget = 0,
+          dragX: number | null = null,
+          turnable = 0;
+        const DRAG_SKIP =
+          "a,button,input,textarea,select,label,[role=dialog],.interlude,header,nav";
+        const onDown = (e: PointerEvent) => {
+          if (turnable < 0.5 || e.pointerType === "touch" || e.button !== 0) return;
+          if ((e.target as Element | null)?.closest?.(DRAG_SKIP)) return;
+          dragX = e.clientX;
+          document.documentElement.style.cursor = "grabbing";
+          e.preventDefault(); // no text selection while turning
+        };
+        const onDrag = (e: PointerEvent) => {
+          if (dragX === null) return;
+          orbitTarget = Math.max(-1.25, Math.min(1.25, orbitTarget + (e.clientX - dragX) * -0.006));
+          dragX = e.clientX;
+          lastActivity = performance.now();
+        };
+        const onUp = () => {
+          if (dragX === null) return;
+          dragX = null;
+          document.documentElement.style.cursor = "";
+        };
+        if (finePointer && !reduced) {
+          window.addEventListener("pointerdown", onDown);
+          window.addEventListener("pointermove", onDrag, { passive: true });
+          window.addEventListener("pointerup", onUp);
+        }
         const lookDir = new THREE.Vector3(),
           lookRight = new THREE.Vector3();
         // Story progress is pinned to the page, not spread evenly over it: an element with
@@ -3230,6 +3432,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             heroBrick.rotation.set(0.25 * (1 - land), t * 0.35 * (1 - land), 0.12 * (1 - land));
           }
           heroSpot.intensity = 5 * (1 - win(q, 0.05, 0.12));
+          heroRim.intensity = 3 * (1 - win(q, 0.03, 0.08));
           // the site works at night under floodlights, until the villa's own lights take over
           const work = win(q, 0.02, 0.08) * (1 - win(q, 0.66, 0.74));
           workLight.intensity = 1.7 * work;
@@ -3416,6 +3619,17 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             inPos.getPoint(u, camPos);
             inLook.getPoint(u, look);
           }
+          // the handover shot can be turned by dragging; the turn fades out either side of it
+          turnable = win(p, 0.7, 0.73) * (1 - win(p, 0.775, 0.79));
+          if (turnable === 0) orbitTarget = 0;
+          orbit += (orbitTarget - orbit) * 0.08;
+          if (Math.abs(orbit) > 1e-4)
+            camPos
+              .sub(look)
+              .applyAxisAngle(camera.up, orbit * turnable)
+              .add(look);
+          if (turnHint.current)
+            turnHint.current.style.opacity = String(finePointer && !reduced ? turnable : 0);
           // portrait screens see less width: pull back so the villa still fits (outdoors only)
           if (camera.aspect < 1 && outdoors > 0)
             camPos
@@ -3464,6 +3678,20 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           }
           camera.position.copy(camPos);
           camera.lookAt(look);
+          // the lens: focused on what the shot looks at. Shallow on the hero brick (a
+          // product shot), a light touch on the wide build shots, closer again inside, and
+          // pin-sharp for the zoom into the laptop screen
+          if (dof?.enabled) {
+            const u = dof.uniforms;
+            u["focus"]!.value = camPos.distanceTo(look);
+            u["near"]!.value = camera.near;
+            u["far"]!.value = camera.far;
+            u["strength"]!.value =
+              lerp(2.4, 0.45, ease(win(p, 0.02, 0.08))) +
+              0.5 * win(p, 0.8, 0.84) -
+              0.95 * win(p, 0.9, ZOOM);
+            renderer.getDrawingBufferSize(u["res"]!.value as T.Vector2);
+          }
           // feed the ambient sound: indoors past the door, louder fire as you pass it,
           // silence as the contact form arrives
           ambienceMix.indoor = win(p, 0.81, 0.835);
@@ -3525,8 +3753,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           const median = samples.sort((a, b) => a - b)[45]!;
           samples.length = 0;
           if (median < 22) return void (step = 2); // fast enough: stop measuring
-          if (step === 0 && aoPass) aoPass.enabled = false;
-          else {
+          if (step === 0 && aoPass) {
+            aoPass.enabled = false;
+            if (dof) dof.enabled = false; // it reads the AO pass's depth
+          } else {
             renderer.setPixelRatio(1);
             const { w, h } = size();
             renderer.setSize(w, h);
@@ -3597,6 +3827,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           window.removeEventListener("scroll", onScroll);
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("resize", onResize);
+          window.removeEventListener("pointerdown", onDown);
+          window.removeEventListener("pointermove", onDrag);
+          window.removeEventListener("pointerup", onUp);
+          document.documentElement.style.cursor = "";
           geos.forEach((g) => g.dispose());
           scene.traverse((o) => (o as T.Mesh).geometry?.dispose());
           Object.values(M).forEach((m) => m.dispose());
@@ -3644,6 +3878,12 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
     <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
       <div ref={host} className="absolute inset-0" />
       <div className="scene-vignette absolute inset-0" />
+      <div
+        ref={turnHint}
+        className="absolute bottom-24 left-1/2 -translate-x-1/2 rounded-full border border-foreground/20 bg-background/40 px-4 py-1.5 text-[11px] uppercase tracking-[0.3em] text-foreground/80 opacity-0 backdrop-blur transition-opacity"
+      >
+        ← Drag to turn →
+      </div>
     </div>
   );
 }

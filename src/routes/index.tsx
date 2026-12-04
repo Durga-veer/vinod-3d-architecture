@@ -9,6 +9,7 @@ import { Hero } from "@/components/site/Hero";
 import { Interlude } from "@/components/site/Interlude";
 import { IntroLoader } from "@/components/site/IntroLoader";
 import { SoundToggle } from "@/components/site/SoundToggle";
+import { StageRail } from "@/components/site/StageRail";
 import { Projects } from "@/components/site/Projects";
 import { Ribbon } from "@/components/site/Ribbon";
 import { Services } from "@/components/site/Services";
@@ -130,6 +131,7 @@ function HomePage() {
         Skip to content
       </a>
       <Header barRef={barRef} reduced={reduced} />
+      <StageRail />
       <main id="main" tabIndex={-1} className="outline-none">
         <Hero refs={hero} reduced={reduced} />
         <Interlude {...interludes.foundation} />
