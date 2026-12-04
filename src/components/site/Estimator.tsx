@@ -3,13 +3,14 @@ import { useRef, useState } from "react";
 import {
   AREA_MAX,
   AREA_MIN,
-  MAX_BUDGET,
+  FINISHES,
   MIN_BUDGET,
   PHONE_PATTERN,
   RATES,
+  type FinishKey,
   type RateKey,
 } from "@/config/site";
-import { estimate, formatRange } from "@/lib/estimate";
+import { budgetScaleMax, estimate, finishRate, formatRange, inr } from "@/lib/estimate";
 import { submitEnquiryLead } from "@/lib/leads.functions";
 import { magnetProps, useTween, vars } from "@/lib/motion";
 import { track, trackOnce } from "@/lib/track";
@@ -30,18 +31,71 @@ export function EstimateSection({ reduced }: { reduced: boolean }) {
 }
 
 const TYPES = Object.keys(RATES) as RateKey[];
+const FINISH_KEYS = Object.keys(FINISHES) as FinishKey[];
+
+/** A row of pill buttons acting as one radio group: one tab stop, arrow keys move between. */
+function Choice<K extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  className,
+}: {
+  label: string;
+  options: readonly K[];
+  value: K;
+  onChange: (k: K) => void;
+  className: string;
+}) {
+  const pick = (k: K) => {
+    onChange(k);
+    trackOnce("estimator_used");
+  };
+  return (
+    <div role="radiogroup" aria-label={label} className={`grid gap-2 ${className}`}>
+      {options.map((k, i) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={value === k}
+          tabIndex={value === k ? 0 : -1}
+          onClick={() => pick(k)}
+          onKeyDown={(e) => {
+            const step =
+              e.key === "ArrowRight" || e.key === "ArrowDown"
+                ? 1
+                : e.key === "ArrowLeft" || e.key === "ArrowUp"
+                  ? -1
+                  : 0;
+            if (!step) return;
+            e.preventDefault();
+            const n = (i + step + options.length) % options.length;
+            pick(options[n]!);
+            (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
+          }}
+          className={`rounded-lg border px-3 py-2.5 text-sm transition ${value === k ? "border-primary bg-primary/15 text-foreground shadow-rim" : "border-border bg-background/40 text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}
+        >
+          {k}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function Estimator({ reduced }: { reduced: boolean }) {
   const site = useSiteData();
   const [type, setType] = useState<RateKey>("Villa");
+  const [finish, setFinish] = useState<FinishKey>("Standard");
   const [area, setArea] = useState(3000);
-  const r = site.rates[type];
-  const est = estimate(type, area, site.rates);
+  const r = finishRate(site.rates[type], finish);
+  const est = estimate(type, area, site.rates, finish);
   const tLo = useTween(est.lo, reduced),
     tHi = useTween(est.hi, reduced);
   const range = formatRange(est.lo, est.hi);
   const fill = ((area - AREA_MIN) / (AREA_MAX - AREA_MIN)) * 100;
-  const span = MAX_BUDGET - MIN_BUDGET;
+  const scaleMax = budgetScaleMax(site.rates);
+  const span = scaleMax - MIN_BUDGET;
   const left = ((tLo - MIN_BUDGET) / span) * 100;
   const width = Math.max(2, ((tHi - tLo) / span) * 100);
   const submitLead = useServerFn(submitEnquiryLead);
@@ -49,7 +103,7 @@ export function Estimator({ reduced }: { reduced: boolean }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [saved, setSaved] = useState(false);
-  const msg = `Hi Vinod Constructions, I used the cost estimator on your website.\nProject: ${type}\nBuilt-up area: ${area.toLocaleString("en-IN")} sq ft\nEstimate: ${range}\nTimeline: about ${est.months}–${est.months + 2} months\nPlease share a detailed quote.`;
+  const msg = `Hi Vinod Constructions, I used the cost estimator on your website.\nProject: ${type}\nFinish level: ${finish}\nBuilt-up area: ${area.toLocaleString("en-IN")} sq ft\nEstimate: ${range}\nTimeline: about ${est.months}–${est.months + 2} months\nPlease share a detailed quote.`;
   const fullMsg = name.trim() ? `${msg}\nName: ${name.trim()}` : msg;
 
   return (
@@ -59,45 +113,28 @@ export function Estimator({ reduced }: { reduced: boolean }) {
         <div>
           <h3 className="font-display text-3xl md:text-4xl">Hyderabad cost estimator</h3>
           <p className="mt-2 text-sm text-muted-foreground">
-            Pick a project type and built-up area for an indicative budget and timeline.
+            Pick a project type, finish level and built-up area for an indicative budget and
+            timeline.
           </p>
-          <div
-            role="radiogroup"
-            aria-label="Project type"
-            className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4"
-          >
-            {TYPES.map((k, i) => (
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={type === k}
-                // roving tabindex: one tab stop, arrow keys move between options
-                tabIndex={type === k ? 0 : -1}
-                onClick={() => {
-                  setType(k);
-                  trackOnce("estimator_used");
-                }}
-                onKeyDown={(e) => {
-                  const step =
-                    e.key === "ArrowRight" || e.key === "ArrowDown"
-                      ? 1
-                      : e.key === "ArrowLeft" || e.key === "ArrowUp"
-                        ? -1
-                        : 0;
-                  if (!step) return;
-                  e.preventDefault();
-                  const next = TYPES[(i + step + TYPES.length) % TYPES.length]!;
-                  setType(next);
-                  trackOnce("estimator_used");
-                  const group = e.currentTarget.parentElement;
-                  (group?.children[TYPES.indexOf(next)] as HTMLElement | undefined)?.focus();
-                }}
-                className={`rounded-lg border px-3 py-2.5 text-sm transition ${type === k ? "border-primary bg-primary/15 text-foreground shadow-rim" : "border-border bg-background/40 text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}
-              >
-                {k}
-              </button>
-            ))}
+          <Choice
+            label="Project type"
+            options={TYPES}
+            value={type}
+            onChange={setType}
+            className="mt-6 grid-cols-2 sm:grid-cols-4"
+          />
+          <div className="mt-6">
+            <p aria-hidden className="text-sm text-muted-foreground">
+              Finish level
+            </p>
+            <Choice
+              label="Finish level"
+              options={FINISH_KEYS}
+              value={finish}
+              onChange={setFinish}
+              className="mt-2 grid-cols-3"
+            />
+            <p className="mt-2 text-xs text-muted-foreground">{FINISHES[finish].blurb}</p>
           </div>
           <div className="mt-8">
             <div className="flex items-baseline justify-between">
@@ -148,8 +185,8 @@ export function Estimator({ reduced }: { reduced: boolean }) {
               />
             </div>
             <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-              <span>₹25 L</span>
-              <span>₹1 Cr</span>
+              <span>{inr(MIN_BUDGET)}</span>
+              <span>{inr(scaleMax)}</span>
             </div>
             <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
               <div>
@@ -166,11 +203,6 @@ export function Estimator({ reduced }: { reduced: boolean }) {
                 </dd>
               </div>
             </dl>
-            {est.overCap && (
-              <p className="mt-4 text-xs text-primary">
-                Higher specifications can go beyond ₹1 Cr. We'll quote those personally.
-              </p>
-            )}
             {est.underMin && (
               <p className="mt-4 text-xs text-primary">Our projects start from ₹25 Lakhs.</p>
             )}
@@ -229,7 +261,7 @@ export function Estimator({ reduced }: { reduced: boolean }) {
                     name: name.trim(),
                     phone: phone.trim(),
                     projectType: type,
-                    details: `${area.toLocaleString("en-IN")} sq ft · ${range} · ${est.months}–${est.months + 2} months`,
+                    details: `${finish} finish · ${area.toLocaleString("en-IN")} sq ft ·${range} · ${est.months}–${est.months + 2} months`,
                     source: "estimator",
                     website,
                   },

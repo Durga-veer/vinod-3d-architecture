@@ -42,6 +42,12 @@ export const getPublicSiteData = createServerFn({ method: "GET" }).handler(
     }
     for (const r of rates.data ?? []) {
       if (!isRateKey(r.project_type)) continue;
+      // A typo like 27,000 for 2,700 would show visitors a crore-sized estimate; keep the
+      // built-in rate for that type instead (the admin form now rejects these on save).
+      if (r.rate_hi < r.rate_lo || r.rate_hi > r.rate_lo * 3) {
+        console.error(`[site-data] ignoring implausible ${r.project_type} rate`);
+        continue;
+      }
       out.rates[r.project_type] = {
         lo: r.rate_lo,
         hi: r.rate_hi,
@@ -156,7 +162,11 @@ const rateSchema = z
     baseMonths: z.number().min(0).max(60),
     monthsPer1000: z.number().min(0).max(20),
   })
-  .refine((r) => r.rateHi >= r.rateLo, { message: "High rate must be at least the low rate" });
+  .refine((r) => r.rateHi >= r.rateLo, { message: "High rate must be at least the low rate" })
+  // catches an extra zero (2,700 typed as 27,000), which the estimator would show as is
+  .refine((r) => r.rateHi <= r.rateLo * 3, {
+    message: "High rate can be at most 3× the low rate. Check for an extra zero.",
+  });
 
 export const updateRateCard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

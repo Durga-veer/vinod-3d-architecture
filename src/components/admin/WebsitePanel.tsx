@@ -170,7 +170,7 @@ function Rates({ rates }: { rates: AdminSite["rates"] }) {
     <Panel title="Estimator rates">
       <p className="mb-3 text-sm text-muted-foreground">
         ₹ per sq ft, plus the build time used for the timeline: base months + months per 1,000 sq
-        ft. Estimates on the site always stay within ₹25 L – ₹1 Cr.
+        ft. Estimates on the site start from ₹25 L, with no upper limit.
       </p>
       <div className="grid gap-3">
         {rates.map((r) => (

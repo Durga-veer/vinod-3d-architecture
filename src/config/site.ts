@@ -155,8 +155,19 @@ export const RATES = {
   Renovation: { lo: 1000, hi: 1700, base: 3, perK: 0.7 },
 } as const;
 export type RateKey = keyof typeof RATES;
+
+/**
+ * Finish levels on top of the owner's rates: Standard is the admin rate as is, the others
+ * scale it and add finishing time. No brand names, so the website never promises a brand
+ * the written quote doesn't. TODO(client): confirm the uplifts against real pricing.
+ */
+export const FINISHES = {
+  Standard: { mult: 1, extraMonths: 0, blurb: "Quality materials, clean practical finishes" },
+  Premium: { mult: 1.2, extraMonths: 1, blurb: "Upgraded flooring, fittings and doors" },
+  Luxury: { mult: 1.5, extraMonths: 2, blurb: "Designer finishes and a custom elevation" },
+} as const;
+export type FinishKey = keyof typeof FINISHES;
 export const MIN_BUDGET = 25e5;
-export const MAX_BUDGET = 1e7;
 export const AREA_MIN = 1000;
 export const AREA_MAX = 6000;
 
