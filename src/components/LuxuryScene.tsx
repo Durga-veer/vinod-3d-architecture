@@ -1211,30 +1211,124 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           document.fonts?.ready.then(() => !disposed && draw()).catch(() => {});
           return t;
         })();
+        const SCREEN_W = 0.33,
+          SCREEN_H = 0.206;
         const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, fog: false });
         // just under the bloom threshold: the screen text stays crisp instead of hazing over
         screenMat.color.setScalar(0.78);
         interiorMats.push(screenMat);
+        // a real laptop, modelled at true size (a 15-inch class machine): an anodised
+        // aluminium unibody, a recessed keyboard of individual keycaps, a glass trackpad, a
+        // hinge, and a lid with a glossy black glass front, thin bezels and a camera
         const laptop = new THREE.Group();
         const lid = new THREE.Group();
         {
-          const base = new THREE.Mesh(rbox(0.36, 0.016, 0.25, 0.006), alu);
-          base.position.y = 0.008;
-          base.castShadow = true;
-          laptop.add(base);
+          const body = std({ color: 0xb9bcc0, metalness: 0.9, roughness: 0.38 });
+          const well = std({ color: 0x8e9196, metalness: 0.85, roughness: 0.5 });
+          const pad = std({ color: 0xbfc2c6, metalness: 0.45, roughness: 0.4 });
+          const keyMat = std({ color: 0x19191b, roughness: 0.62 });
+          const glassFront = new THREE.MeshPhysicalMaterial({
+            color: 0x030304,
+            roughness: 0.06,
+            clearcoat: 1,
+            clearcoatRoughness: 0.04,
+          });
+          const hingeMat = std({ color: 0x2a2b2e, metalness: 0.6, roughness: 0.45 });
+          interiorMats.push(body, well, pad, keyMat, glassFront, hingeMat);
+          const add = (
+            parent: T.Object3D,
+            geo: T.BufferGeometry,
+            mat: T.Material,
+            x: number,
+            y: number,
+            z: number,
+          ) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(x, y, z);
+            m.castShadow = m.receiveShadow = true;
+            geos.push(geo);
+            parent.add(m);
+            return m;
+          };
+          // the unibody base, its keyboard well and trackpad set a fraction into the top
+          add(laptop, rbox(0.355, 0.0155, 0.245, 0.007), body, 0, 0.0078, 0);
+          add(laptop, rbox(0.3, 0.002, 0.118, 0.002), well, 0, 0.0148, -0.052);
+          add(laptop, rbox(0.14, 0.0012, 0.086, 0.004), pad, 0, 0.0153, 0.068);
+          // keycaps: one instanced draw. Rows in key units (a function row, four letter
+          // rows and a bottom row with the space bar and inverted-T arrows)
+          const rows: number[][] = [
+            Array(14).fill(14.5 / 14),
+            [...Array(13).fill(1), 1.5],
+            [1.5, ...Array(12).fill(1), 1],
+            [1.75, ...Array(11).fill(1), 1.75],
+            [2.25, ...Array(10).fill(1), 2.25],
+            [1, 1, 1, 1.25, 5, 1.25, 1, 1, 1, 1],
+          ];
+          const U = 0.29 / 14.5,
+            GAP = 0.0032;
+          const caps: [number, number, number, number][] = []; // x, z, w, d
+          let z = -0.106;
+          rows.forEach((row, ri) => {
+            const d = ri === 0 ? U * 0.55 : U;
+            let x = -0.145;
+            row.forEach((w) => {
+              caps.push([x + (w * U) / 2, z + d / 2, w * U - GAP, d - GAP]);
+              x += w * U;
+            });
+            z += d;
+          });
+          const capGeo = rbox(1, 1, 1, 0.12);
+          geos.push(capGeo);
+          const keys = new THREE.InstancedMesh(capGeo, keyMat, caps.length);
+          const km = new THREE.Matrix4();
+          caps.forEach(([x, cz, w, d], i) =>
+            keys.setMatrixAt(
+              i,
+              km.compose(
+                new THREE.Vector3(x, 0.0161, cz),
+                new THREE.Quaternion(),
+                new THREE.Vector3(w, 0.0018, d),
+              ),
+            ),
+          );
+          keys.receiveShadow = true;
+          laptop.add(keys);
+          // hinge along the back edge
+          const hinge = add(
+            laptop,
+            new THREE.CylinderGeometry(0.0055, 0.0055, 0.27, 16),
+            hingeMat,
+            0,
+            0.0155,
+            -0.1185,
+          );
+          hinge.rotation.z = Math.PI / 2;
+          // the lid: aluminium back, glass front, the display set into the glass
           lid.position.set(0, 0.016, -0.12);
           lid.rotation.x = -0.24; // tilted back
-          const shell = new THREE.Mesh(rbox(0.36, 0.236, 0.008, 0.004), alu);
-          shell.position.set(0, 0.118, -0.005);
-          shell.castShadow = true;
-          const bezel = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.228), M.dark);
-          bezel.position.set(0, 0.118, -0.0005);
-          const display = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.206), screenMat);
-          display.position.set(0, 0.12, 0.0002);
+          add(lid, rbox(0.355, 0.236, 0.0055, 0.007), body, 0, 0.118, -0.0035);
+          const front = add(
+            lid,
+            new THREE.PlaneGeometry(0.349, 0.23),
+            glassFront,
+            0,
+            0.118,
+            -0.0006,
+          );
+          front.castShadow = false;
+          const display = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), screenMat);
+          display.position.set(0, 0.122, -0.0002);
           display.name = "display";
-          geos.push(bezel.geometry, display.geometry);
-          lid.add(shell, bezel, display);
+          geos.push(display.geometry);
+          lid.add(display);
+          // the camera, a dark lens with a faint glint, centred in the top bezel
+          const cam = add(lid, new THREE.CircleGeometry(0.0016, 16), keyMat, 0, 0.229, -0.0003);
+          cam.castShadow = false;
           laptop.add(lid);
+          // the screen's own light on the keys and the desk in front of it
+          const glow = new THREE.PointLight(0xdfe8ff, 0.03, 0.5, 2);
+          glow.position.set(0, 0.12, 0.06);
+          lid.add(glow);
         }
         laptop.position.set(-1.1, GF + 0.78, -8.9);
         scene.add(laptop);
@@ -1242,8 +1336,6 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         track(laptop, 0.25);
         endPhase();
         const display = lid.getObjectByName("display")!;
-        const SCREEN_W = 0.33,
-          SCREEN_H = 0.206;
 
         // first-floor slab: long white cantilever with an LED line under its front edge.
         // Cast in place: the concrete fills the propped, steel-fixed deck from below.
