@@ -36,7 +36,12 @@ export function StageRail() {
       });
       setActive(best);
       const quote = document.getElementById("quote");
-      setShown(!quote || quote.getBoundingClientRect().top > window.innerHeight * 0.9);
+      const sky = document.getElementById("sky");
+      setShown(
+        // not over the opening sky, and out of the way once the contact form arrives
+        (!sky || sky.getBoundingClientRect().bottom < window.innerHeight * 1.2) &&
+          (!quote || quote.getBoundingClientRect().top > window.innerHeight * 0.9),
+      );
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);

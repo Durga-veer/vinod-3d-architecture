@@ -117,13 +117,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const emit = (type: string, detail?: object) =>
           window.dispatchEvent(new CustomEvent(type, { detail }));
         manager.onProgress = (_url, loaded, total) => emit("lux:progress", { loaded, total });
-        // the opening fly-in starts as the intro screen lifts (it hides 350 ms after "ready")
-        const mountAt = performance.now();
-        let introAt = -1;
-        manager.onLoad = () => {
-          emit("lux:ready");
-          if (introAt < 0) introAt = performance.now() + 350;
-        };
+        manager.onLoad = () => emit("lux:ready");
         manager.onError = () => {}; // a failed asset keeps its fallback; progress still completes
         // one animation clock shared by every patched shader (wind, fire, pool, particles)
         const uTime = { value: 0 };
@@ -3458,12 +3452,24 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         // reaches 1 (laptop screen filling the view) as the #quote section enters the bottom.
         // Anchors are measured on layout change only (getBoundingClientRect per scroll forces
         // layout); without any (a test page) progress falls back to the whole page.
+        // The opening descent has its own progress, `u`, read from the scroll through the
+        // #sky section (0 at the page top, 1 once the sky has scrolled by); `p` stays 0 until
+        // the hero below it is ~45% scrolled away. Without a sky section, u is always 1.
         let pts: [number, number][] = [];
+        let skyY0 = 0,
+          skyY1 = 0,
+          uTarget = 1,
+          u = 1;
         const measure = () => {
           const vh = window.innerHeight,
             sy = window.scrollY;
-          const heroH = document.getElementById("portal")?.offsetHeight ?? 0;
-          const next: [number, number][] = [[vh / 2 + heroH * 0.45, 0]];
+          const sky = document.getElementById("sky");
+          skyY0 = sky ? sky.offsetTop : 0;
+          skyY1 = sky ? sky.offsetTop + sky.offsetHeight - vh : 0;
+          const portal = document.getElementById("portal");
+          const heroTop = portal ? portal.getBoundingClientRect().top + sy : 0;
+          const heroH = portal?.offsetHeight ?? 0;
+          const next: [number, number][] = [[heroTop + vh / 2 + heroH * 0.45, 0]];
           document.querySelectorAll<HTMLElement>("[data-stage-p]").forEach((n) => {
             const r = n.getBoundingClientRect();
             next.push([r.top + sy + r.height / 2, Number(n.dataset["stageP"])]);
@@ -3478,6 +3484,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         };
         let readScroll = () => {
           lastActivity = performance.now();
+          uTarget = skyY1 > skyY0 ? clamp01((window.scrollY - skyY0) / (skyY1 - skyY0)) : 1;
           const y = window.scrollY + window.innerHeight / 2;
           if (!pts.length || y <= pts[0]![0]) return void (target = 0);
           for (let i = 1; i < pts.length; i++)
@@ -3503,11 +3510,12 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         measure();
         readScroll();
         p = target;
+        u = uTarget;
 
         // ---------- the opening's gold blueprint ----------
         // A line drawing of the finished villa stands on the empty plot at the start, traced
-        // on as the page opens. Each outline fades exactly as its real piece is built (bottom
-        // edges as the piece starts, top edges as it finishes), so the build fills it in.
+        // on as the page opens. It belongs to the opening only: it bows out as soon as the
+        // visitor scrolls, gone before stage 02, so it never hides the real construction.
         const bpPos: number[] = [],
           bpArrive: number[] = [];
         const bpC = Array.from({ length: 8 }, () => new THREE.Vector3());
@@ -3603,9 +3611,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
               // drawn on in order, a bright pen tip leading the line
               float on = smoothstep(vOrder, vOrder + 0.03, uReveal);
               float tip = on * (1.0 - smoothstep(0.0, 0.1, uReveal - vOrder));
-              // filled in by the real build, then the whole drawing bows out
+              // pieces already built never show; the whole drawing bows out as scrolling starts
               float fill = 1.0 - smoothstep(vArrive - 0.004, vArrive + 0.02, uQ);
-              float fade = 1.0 - smoothstep(0.6, 0.72, uQ);
+              float fade = 1.0 - smoothstep(0.006, 0.035, uQ);
               // a slow glint travelling over the drawing
               float glint = pow(0.5 + 0.5 * sin(vW.x * 0.28 + vW.y * 0.55 + vW.z * 0.18 - uTime * 1.3), 14.0);
               vec3 gold = vec3(1.0, 0.7, 0.36);
@@ -3619,6 +3627,132 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         blueprint.frustumCulled = false;
         blueprint.renderOrder = 5;
         scene.add(blueprint);
+
+        // ---------- the opening's night clouds ----------
+        // A deck of soft cloud puffs high over the city, seen only during the descent: cool
+        // moonlit grey on top, warm from the city's glow underneath. One procedural texture,
+        // one instanced draw of camera-facing quads; its own PRNG so the scene's stays put.
+        let cs = 7;
+        const crnd = () => ((cs = (cs * 16807) % 2147483647) - 1) / 2147483646;
+        const cloudTex = (() => {
+          const N = 256,
+            c = document.createElement("canvas");
+          c.width = c.height = N;
+          const g = c.getContext("2d")!;
+          const img = g.createImageData(N, N);
+          // value noise, a few octaves (fbm), wrapped so octaves tile cleanly
+          const grid = (n: number) => Array.from({ length: n * n }, crnd);
+          const octaves = [4, 8, 16, 32].map((n) => ({ n, v: grid(n) }));
+          const at = (o: { n: number; v: number[] }, x: number, y: number) => {
+            const fx = x * o.n,
+              fy = y * o.n;
+            const x0 = Math.floor(fx),
+              y0 = Math.floor(fy);
+            const tx = fx - x0,
+              ty = fy - y0;
+            const sx = tx * tx * (3 - 2 * tx),
+              sy = ty * ty * (3 - 2 * ty);
+            const v = (i: number, j: number) => o.v[((j + o.n) % o.n) * o.n + ((i + o.n) % o.n)]!;
+            return lerp(
+              lerp(v(x0, y0), v(x0 + 1, y0), sx),
+              lerp(v(x0, y0 + 1), v(x0 + 1, y0 + 1), sx),
+              sy,
+            );
+          };
+          for (let y = 0; y < N; y++)
+            for (let x = 0; x < N; x++) {
+              const u0 = x / N,
+                v0 = y / N;
+              let f = 0,
+                amp = 0.5;
+              for (const o of octaves) {
+                f += at(o, u0, v0) * amp;
+                amp *= 0.5;
+              }
+              const r = Math.hypot(u0 - 0.5, v0 - 0.5) * 2;
+              const fall = Math.max(0, 1 - r * r);
+              const a = clamp01((f * fall * 1.7 - 0.28) / 0.5);
+              const i = (y * N + x) * 4;
+              const shade = Math.round(150 + 105 * clamp01(f * 1.4 - 0.2));
+              img.data[i] = img.data[i + 1] = img.data[i + 2] = shade;
+              img.data[i + 3] = Math.round(255 * a * a * (3 - 2 * a));
+            }
+          g.putImageData(img, 0, 0);
+          return new THREE.CanvasTexture(c);
+        })();
+        const cloudN = mobile ? 44 : 96; // the last ones ring the horizon, hiding the city's far edge
+        const cloudOff = new Float32Array(cloudN * 3),
+          cloudSize = new Float32Array(cloudN),
+          cloudSeed = new Float32Array(cloudN);
+        for (let i = 0; i < cloudN; i++) {
+          // a few puffs right on the descent's line, so the camera flies through them
+          const onPath = i < 10,
+            ring = i >= cloudN - 18;
+          const ang = -Math.PI * 0.95 + crnd() * Math.PI * 0.9, // the far side, ahead of the camera
+            rad = 520 + crnd() * 260;
+          cloudOff.set(
+            onPath
+              ? [40 + (crnd() - 0.5) * 120, 185 + crnd() * 60, 200 + (crnd() - 0.5) * 140]
+              : ring
+                ? [Math.cos(ang) * rad, 150 + crnd() * 90, Math.sin(ang) * rad]
+                : [-460 + crnd() * 920, 170 + crnd() * 85, -320 + crnd() * 700],
+            i * 3,
+          );
+          cloudSize[i] = onPath ? 70 + crnd() * 60 : ring ? 300 + crnd() * 160 : 100 + crnd() * 130;
+          cloudSeed[i] = crnd();
+        }
+        const cloudGeo = new THREE.InstancedBufferGeometry();
+        cloudGeo.copy(new THREE.PlaneGeometry(1, 1) as unknown as T.InstancedBufferGeometry);
+        cloudGeo.instanceCount = cloudN;
+        cloudGeo.setAttribute("aOff", new THREE.InstancedBufferAttribute(cloudOff, 3));
+        cloudGeo.setAttribute("aSize", new THREE.InstancedBufferAttribute(cloudSize, 1));
+        cloudGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(cloudSeed, 1));
+        const cloudMat = new THREE.ShaderMaterial({
+          uniforms: { uMap: { value: cloudTex }, uTime, uFade: { value: 1 } },
+          vertexShader: /* glsl */ `
+            attribute vec3 aOff;
+            attribute float aSize;
+            attribute float aSeed;
+            uniform float uTime;
+            varying vec2 vUv;
+            varying float vDepth;
+            varying float vSeed;
+            void main() {
+              vec3 c = aOff + vec3(uTime * (0.8 + aSeed), 0.0, 0.0); // a slow drift
+              vec4 mv = viewMatrix * vec4(c, 1.0);
+              mv.xy += position.xy * aSize * vec2(1.0, 0.55); // wider than tall
+              vDepth = -mv.z;
+              vSeed = aSeed;
+              // each puff turned by its seed so the one texture never repeats visibly
+              float a = aSeed * 6.2831;
+              vUv = mat2(cos(a), -sin(a), sin(a), cos(a)) * (uv - 0.5) + 0.5;
+              gl_Position = projectionMatrix * mv;
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform sampler2D uMap;
+            uniform float uFade;
+            varying vec2 vUv;
+            varying float vDepth;
+            varying float vSeed;
+            void main() {
+              vec4 tx = texture2D(uMap, vUv);
+              // underside warm from the city, top cool from the moon (by the puff's own uv)
+              float up = smoothstep(0.15, 0.85, vUv.y);
+              vec3 below = vec3(0.26, 0.17, 0.12);
+              vec3 above = vec3(0.15, 0.17, 0.22);
+              vec3 col = mix(below, above, up) * (0.55 + 0.6 * tx.r);
+              // dissolve as the camera passes through, thin out far away
+              float near = smoothstep(6.0, 60.0, vDepth);
+              float far = 1.0 - smoothstep(950.0, 1190.0, vDepth);
+              gl_FragColor = vec4(col, tx.a * near * far * uFade * (0.75 + 0.25 * vSeed));
+            }`,
+          transparent: true,
+          depthWrite: false,
+        });
+        const clouds = new THREE.Mesh(cloudGeo, cloudMat);
+        clouds.frustumCulled = false;
+        clouds.renderOrder = 6;
+        scene.add(clouds);
 
         // ---------- build animation, driven by story progress q ----------
         const ease = (x: number) => 1 - Math.pow(1 - x, 3);
@@ -3777,10 +3911,30 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           zoomFrom = new THREE.Vector3(),
           zoomLook = new THREE.Vector3();
         const baseFov = camera.fov;
-        // where the opening fly-in starts: high over the lake, the plot and city ahead
-        const FLY_FROM = new THREE.Vector3(-26, 30, 62),
-          FLY_LOOK = new THREE.Vector3(-3, 2, -4);
-        let fly = -1; // -1 until the first frame decides whether to fly at all
+        // the opening descent, over the scroll through #sky: above the clouds high over the
+        // lake, through the cloud deck, out over the lit city, a low glide in across the
+        // water, ending exactly on the story's first shot (the brick and the blueprint)
+        const skyPath: { pos: [number, number, number]; look: [number, number, number] }[] = [
+          // phones (tall, wider lens) look steeper down so the far edge of the ground stays out of shot
+          { pos: [70, 340, 300], look: mobile ? [-10, 0, -120] : [-15, 40, -170] },
+          { pos: [40, 215, 190], look: [-10, 40, -160] },
+          { pos: [20, 105, 115], look: [-3, 6, -10] },
+          { pos: [12, 24, 52], look: [-3, 3.4, -3] },
+          PATH[0]!,
+        ];
+        const skyPos = new THREE.CatmullRomCurve3(
+          skyPath.map((k) => new THREE.Vector3(...k.pos)),
+          false,
+          "centripetal",
+        );
+        const skyLook = new THREE.CatmullRomCurve3(
+          skyPath.map((k) => new THREE.Vector3(...k.look)),
+          false,
+          "centripetal",
+        );
+        // the blueprint traces on once the descent arrives at the plot
+        let revealAt = -1;
+        const baseFog = (scene.fog as T.FogExp2).density;
         let fadeArmed = false;
         setTimeout(() => {
           // the 1.6 s intro fade is done; later fades (into the contact form) follow the scroll
@@ -3792,6 +3946,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const render = () => {
           const t = reduced ? 0 : clock.getElapsedTime();
           p += (target - p) * (reduced ? 1 : 0.06);
+          u += (uTarget - u) * (reduced ? 1 : 0.06);
           mx += (tmx - mx) * (reduced ? 0 : 0.04);
           my += (tmy - my) * (reduced ? 0 : 0.04);
           lakeTime.value = t;
@@ -3801,12 +3956,20 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           build(Math.min(1, p / EXT), t);
           const qNow = Math.min(1, p / EXT);
           bpMat.uniforms["uQ"]!.value = qNow;
-          blueprint.visible = qNow < 0.72;
-          if (!reduced && introAt >= 0)
-            bpMat.uniforms["uReveal"]!.value = Math.min(
-              1.2,
-              Math.max(0, (performance.now() - introAt - 900) / 2600) * 1.2,
-            );
+          blueprint.visible = qNow < 0.035;
+          clouds.visible = u < 0.75;
+          cloudMat.uniforms["uFade"]!.value = 1 - win(u, 0.55, 0.75);
+          if (revealAt < 0 && u > 0.9) revealAt = performance.now();
+          if (!reduced)
+            bpMat.uniforms["uReveal"]!.value =
+              revealAt < 0 ? 0 : Math.min(1.2, ((performance.now() - revealAt) / 2600) * 1.2);
+          if (revealAt > 0 && performance.now() - revealAt < 2800) lastActivity = performance.now();
+          // thinner air above the city: the fog lifts with the camera
+          (scene.fog as T.FogExp2).density = lerp(
+            baseFog,
+            baseFog * 0.25,
+            clamp01((camera.position.y - 25) / 120),
+          );
           craneTick(Math.min(1, p / EXT), t);
           door.position.x =
             (DOOR.x0 + DOOR.x1) / 2 + ease(win(p, 0.79, 0.82)) * (DOOR.x1 - DOOR.x0 - 0.05);
@@ -3836,35 +3999,20 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             camera.updateProjectionMatrix();
           }
 
-          if (p <= EXT) {
-            const u = held(PATH.length, p / EXT);
-            posCurve.getPoint(u, camPos);
-            lookCurve.getPoint(u, look);
+          if (u < 0.9999) {
+            // the opening descent (p is still 0 here: the story starts below the sky)
+            skyPos.getPoint(u, camPos);
+            skyLook.getPoint(u, look);
+          } else if (p <= EXT) {
+            const s = held(PATH.length, p / EXT);
+            posCurve.getPoint(s, camPos);
+            lookCurve.getPoint(s, look);
           } else {
-            const u = held(inPath.length, Math.min(1, (p - EXT) / (ZOOM - EXT)));
-            inPos.getPoint(u, camPos);
-            inLook.getPoint(u, look);
+            const s = held(inPath.length, Math.min(1, (p - EXT) / (ZOOM - EXT)));
+            inPos.getPoint(s, camPos);
+            inLook.getPoint(s, look);
           }
-          // the opening: a glide down from high over the lake and city to the plot as the
-          // intro screen lifts. Scrolling takes over at once; skipped for reduced motion and
-          // for a page that opens part-way down.
-          if (fly < 1) {
-            const now = performance.now();
-            if (fly < 0) fly = reduced || target > 0.01 ? 1 : 0;
-            if (introAt < 0 && now - mountAt > 4500) introAt = now;
-            const k = introAt < 0 ? 0 : clamp01((now - introAt) / 3600);
-            fly = Math.max(fly, k * k * (3 - 2 * k));
-            if (p > 0.004) fly += (1 - fly) * 0.12;
-            if (fly > 0.999) fly = 1;
-            lastActivity = now; // keep full frame rate while flying
-            const drop = 1 - Math.pow(1 - fly, 2.2); // height comes down a little ahead
-            camPos.set(
-              lerp(FLY_FROM.x, camPos.x, fly),
-              lerp(FLY_FROM.y, camPos.y, drop),
-              lerp(FLY_FROM.z, camPos.z, fly),
-            );
-            look.lerpVectors(FLY_LOOK, look, fly);
-          }
+          const landed = win(u, 0.75, 1); // the descent's last stretch, near the ground
           // the handover shot can be turned by dragging; the turn fades out either side of it
           turnable = win(p, 0.7, 0.73) * (1 - win(p, 0.775, 0.79));
           if (turnable === 0) orbitTarget = 0;
@@ -3880,7 +4028,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           if (camera.aspect < 1 && outdoors > 0)
             camPos
               .sub(look)
-              .multiplyScalar(lerp(1, Math.min(2.2, 1 / camera.aspect) * 0.95, outdoors))
+              .multiplyScalar(lerp(1, Math.min(2.2, 1 / camera.aspect) * 0.95, outdoors * landed))
               .add(look);
           right.subVectors(camPos, look).cross(camera.up).normalize();
           camPos.addScaledVector(right, (mx * 1.6 + Math.sin(t * 0.11) * 0.5) * outdoors);
@@ -3928,20 +4076,21 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           // product shot), a light touch on the wide build shots, closer again inside, and
           // pin-sharp for the zoom into the laptop screen
           if (dof?.enabled) {
-            const u = dof.uniforms;
+            const du = dof.uniforms;
             // the opening focuses on the brick in front of the blueprint, then on the shot
-            u["focus"]!.value = lerp(
+            du["focus"]!.value = lerp(
               camPos.distanceTo(heroBrick.position),
               camPos.distanceTo(look),
               ease(win(p, 0.01, 0.06)),
             );
-            u["near"]!.value = camera.near;
-            u["far"]!.value = camera.far;
-            u["strength"]!.value =
-              lerp(1.15, 0.45, ease(win(p, 0.02, 0.08))) +
-              0.5 * win(p, 0.8, 0.84) -
-              0.95 * win(p, 0.9, ZOOM);
-            renderer.getDrawingBufferSize(u["res"]!.value as T.Vector2);
+            du["near"]!.value = camera.near;
+            du["far"]!.value = camera.far;
+            du["strength"]!.value =
+              (lerp(1.15, 0.45, ease(win(p, 0.02, 0.08))) +
+                0.5 * win(p, 0.8, 0.84) -
+                0.95 * win(p, 0.9, ZOOM)) *
+              landed; // crisp clouds and city on the way down
+            renderer.getDrawingBufferSize(du["res"]!.value as T.Vector2);
           }
           // feed the ambient sound: indoors past the door, louder fire as you pass it,
           // silence as the contact form arrives
@@ -3957,7 +4106,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
           // wide screens: hold the villa right of centre while the hero text is up
           const { w, h } = size();
-          const heroUp = 1 - clamp01(p / 0.08);
+          const heroUp = (1 - clamp01(p / 0.08)) * landed;
           const shift = w >= 1024 ? 0.14 * heroUp : 0;
           // portrait phones: lift the opening shot into the clear space above the hero text
           const lift = w < h ? 0.24 * heroUp : 0;
@@ -4026,6 +4175,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           if (document.hidden || (atEnd && target > 0.999)) return;
           const settled =
             Math.abs(target - p) < 1e-4 &&
+            Math.abs(uTarget - u) < 1e-4 &&
             Math.abs(tmx - mx) < 1e-3 &&
             Math.abs(tmy - my) < 1e-3 &&
             now - lastActivity > IDLE_AFTER;
@@ -4090,6 +4240,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           document.documentElement.style.cursor = "";
           document.documentElement.classList.remove("lux-live");
           bpMat.dispose();
+          cloudMat.dispose();
+          cloudTex.dispose();
           geos.forEach((g) => g.dispose());
           scene.traverse((o) => (o as T.Mesh).geometry?.dispose());
           Object.values(M).forEach((m) => m.dispose());

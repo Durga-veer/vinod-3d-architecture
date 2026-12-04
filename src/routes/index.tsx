@@ -6,6 +6,7 @@ import { Footer, MobileDock } from "@/components/site/Footer";
 import { SiteAssistant } from "@/components/site/SiteAssistant";
 import { Header } from "@/components/site/Header";
 import { Hero } from "@/components/site/Hero";
+import { SkyIntro } from "@/components/site/SkyIntro";
 import { Interlude } from "@/components/site/Interlude";
 import { IntroLoader } from "@/components/site/IntroLoader";
 import { SoundToggle } from "@/components/site/SoundToggle";
@@ -133,6 +134,7 @@ function HomePage() {
       <Header barRef={barRef} reduced={reduced} />
       <StageRail />
       <main id="main" tabIndex={-1} className="outline-none">
+        <SkyIntro />
         <Hero refs={hero} reduced={reduced} />
         <Interlude {...interludes.foundation} />
         <Services reduced={reduced} />

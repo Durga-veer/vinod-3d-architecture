@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * Content section that darkens the 3D scene behind it and tilts in depth while scrolling.
+ * Content section over a light tint of the 3D scene, tilting in depth while scrolling.
  * No `will-change`: these are full-height layers, and pinning them all on the GPU costs
  * far more memory (especially on phones) than letting the browser promote them on demand.
  */
@@ -29,13 +29,16 @@ export function SectionHeading({
 }) {
   return (
     <>
-      <p data-reveal className="reveal text-sm uppercase tracking-[0.3em] text-primary">
+      <p
+        data-reveal
+        className="reveal section-text text-sm uppercase tracking-[0.3em] text-primary"
+      >
         {kicker}
       </p>
       {title && (
         <h2
           data-reveal
-          className={`reveal mt-2 font-display text-4xl ${size === "lg" ? "md:text-6xl" : "md:text-5xl"}`}
+          className={`reveal section-text mt-2 font-display text-4xl ${size === "lg" ? "md:text-6xl" : "md:text-5xl"}`}
         >
           {title}
         </h2>

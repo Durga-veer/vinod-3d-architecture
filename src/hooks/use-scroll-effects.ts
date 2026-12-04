@@ -21,9 +21,23 @@ export function useScrollEffects(reduced: boolean) {
         y = window.scrollY;
       const total = document.documentElement.scrollHeight - vh;
       if (barRef.current) barRef.current.style.transform = `scaleX(${total > 0 ? y / total : 0})`;
+      // the opening sky: the wordmark fades as the descent begins; the header stays bare
+      // (no bar, no name) while the sky covers the screen, so the name stands alone
+      const sky = document.getElementById("sky");
+      const skyEnd = sky ? sky.offsetTop + sky.offsetHeight - vh : 0;
+      document.documentElement.toggleAttribute("data-at-sky", !!sky && y < skyEnd - vh * 0.2);
+      if (sky) sky.style.setProperty("--sky", String(Math.min(1, y / (vh * 0.7))));
+      // the hero's entrance plays when it arrives, not on page load (it sits below the sky)
+      const hero = heroRef.current;
+      if (
+        hero &&
+        !hero.classList.contains("in-view") &&
+        hero.getBoundingClientRect().top < vh * 0.75
+      )
+        hero.classList.add("in-view");
       if (reduced) return;
-      const h = heroRef.current?.offsetHeight ?? 1;
-      const p = Math.min(1, Math.max(0, y / h));
+      const h = hero?.offsetHeight ?? 1;
+      const p = Math.min(1, Math.max(0, (y - (hero?.offsetTop ?? 0)) / h));
       if (heroImgRef.current) {
         heroImgRef.current.style.transform = `scale(${1.05 + p * 0.7}) translateZ(0)`;
         heroImgRef.current.style.opacity = String(1 - p * 1.15);
@@ -52,6 +66,7 @@ export function useScrollEffects(reduced: boolean) {
     window.addEventListener("scroll", on, { passive: true });
     window.addEventListener("resize", on);
     return () => {
+      document.documentElement.removeAttribute("data-at-sky");
       window.removeEventListener("scroll", on);
       window.removeEventListener("resize", on);
       cancelAnimationFrame(raf);
