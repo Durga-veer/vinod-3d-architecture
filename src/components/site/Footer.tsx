@@ -3,7 +3,7 @@ import { useSiteData } from "./SiteDataContext";
 
 export function Footer() {
   return (
-    <footer className="relative z-10 border-t border-border bg-background/70 pb-28 pt-6 text-center text-sm text-muted-foreground backdrop-blur md:pb-6">
+    <footer className="relative z-10 border-t border-border bg-background/70 pb-40 pt-6 text-center text-sm text-muted-foreground backdrop-blur md:pb-6">
       © {new Date().getFullYear()} Vinod Constructions · Hyderabad, Telangana
     </footer>
   );

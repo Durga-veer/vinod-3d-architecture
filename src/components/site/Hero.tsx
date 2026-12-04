@@ -34,7 +34,7 @@ export function Hero({ refs, reduced }: { refs: HeroRefs; reduced: boolean }) {
       >
         <div className="parallax" style={vars({ "--d": 18 })}>
           <p
-            className="hero-in text-sm uppercase tracking-[0.3em] text-primary"
+            className="hero-in whitespace-nowrap text-xs uppercase tracking-[0.2em] text-primary sm:text-sm sm:tracking-[0.3em]"
             style={vars({ "--i": 0 })}
           >
             Hyderabad · Telangana · 30+ years

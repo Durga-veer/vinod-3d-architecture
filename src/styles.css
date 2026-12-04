@@ -251,6 +251,19 @@ body {
   backdrop-filter: blur(16px) saturate(1.25);
   -webkit-backdrop-filter: blur(16px) saturate(1.25);
 }
+/* phones: cards span the full width, so a heavy frost would hide the whole scene. Clear
+   glass with only a hint of blur; a slightly firmer tint and text shadow keep it readable. */
+@media (max-width: 767px) {
+  .glass,
+  .interlude {
+    backdrop-filter: blur(3px) saturate(1.1);
+    -webkit-backdrop-filter: blur(3px) saturate(1.1);
+    text-shadow: 0 1px 12px oklch(0 0 0 / 75%);
+  }
+  .glass {
+    background: linear-gradient(145deg, oklch(0.21 0.012 245 / 46%), oklch(0.19 0.01 240 / 28%));
+  }
+}
 .field {
   border-radius: calc(var(--radius) - 2px);
   border: 1px solid var(--input);
