@@ -22,7 +22,7 @@ import { ambienceMix } from "@/lib/ambience";
 
 // camera path keyframes over story progress 0..1 (metres; the villa faces +z, the lake)
 const PATH: { pos: [number, number, number]; look: [number, number, number] }[] = [
-  { pos: [-4.3, 2.75, 8.6], look: [-6, 2.3, 6] }, // the hero brick, close
+  { pos: [6, 5.2, 28], look: [-3, 3.7, -3] }, // the brick up front, the blueprint villa behind
   { pos: [9, 8, 22], look: [-1.5, 1.2, -4] }, // footings, then the first columns cast
   { pos: [16, 9, 31], look: [0, 3.2, -3] }, // the first slab poured, the crane working
   { pos: [-6, 21, 28], look: [0, 2.5, -4] }, // aerial: the roof slab steel-fixed and cast
@@ -117,7 +117,13 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         const emit = (type: string, detail?: object) =>
           window.dispatchEvent(new CustomEvent(type, { detail }));
         manager.onProgress = (_url, loaded, total) => emit("lux:progress", { loaded, total });
-        manager.onLoad = () => emit("lux:ready");
+        // the opening fly-in starts as the intro screen lifts (it hides 350 ms after "ready")
+        const mountAt = performance.now();
+        let introAt = -1;
+        manager.onLoad = () => {
+          emit("lux:ready");
+          if (introAt < 0) introAt = performance.now() + 350;
+        };
         manager.onError = () => {}; // a failed asset keeps its fallback; progress still completes
         // one animation clock shared by every patched shader (wind, fire, pool, particles)
         const uTime = { value: 0 };
@@ -543,7 +549,7 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         wall.castShadow = wall.receiveShadow = true;
         // the hero brick floats in front of the plot under a spotlight, then settles on the
         // brick stack (a pallet, 7 x 2 bricks a layer, 6 layers) in the gap left for it
-        const HERO = new THREE.Vector3(-6, 2.3, 6);
+        const HERO = new THREE.Vector3(4.9, 4.4, 21.4); // in the foreground of the opening shot
         const STACK = new THREE.Vector3(-6, G, 4.4); // pallet centre, on the ground
         const PAL_H = 0.14;
         // top layer, middle of the seven columns, back row
@@ -3016,12 +3022,12 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         // story lighting: a tight warm spot on the hero brick, then the site floodlights on
         // their two masts, cool and bright, for the night shift (no shadows: they cost little)
         const heroSpot = new THREE.SpotLight(0xffe0c2, 5, 0, 0.14, 0.75, 0);
-        heroSpot.position.set(-11, 9, 9); // from the side, so the brick shows its form
+        heroSpot.position.copy(HERO).add(new THREE.Vector3(-5, 6.7, 3)); // from the side, so the brick shows its form
         heroSpot.target.position.copy(HERO);
         // a cool rim light from behind, as in a product shot: it traces the brick's edges and
         // lifts it off the dark plot
         const heroRim = new THREE.SpotLight(0xbcd4ff, 3, 0, 0.22, 0.9, 0);
-        heroRim.position.set(-8.6, 4.4, 2.1);
+        heroRim.position.copy(HERO).add(new THREE.Vector3(-2.6, 2.1, -3.9));
         heroRim.target.position.copy(HERO);
         scene.add(heroRim, heroRim.target);
         const workLight = new THREE.SpotLight(0xe8efff, 0, 0, 0.62, 0.75, 0);
@@ -3498,6 +3504,122 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         readScroll();
         p = target;
 
+        // ---------- the opening's gold blueprint ----------
+        // A line drawing of the finished villa stands on the empty plot at the start, traced
+        // on as the page opens. Each outline fades exactly as its real piece is built (bottom
+        // edges as the piece starts, top edges as it finishes), so the build fills it in.
+        const bpPos: number[] = [],
+          bpArrive: number[] = [];
+        const bpC = Array.from({ length: 8 }, () => new THREE.Vector3());
+        // corners are numbered by bits (x 1, y 2, z 4); edges join corners one bit apart
+        const BOX_EDGES = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
+        const outline = (m: T.Matrix4, a: number, b: number) => {
+          bpC.forEach((c, i) =>
+            c.set(i & 1 ? 0.5 : -0.5, i & 2 ? 0.5 : -0.5, i & 4 ? 0.5 : -0.5).applyMatrix4(m),
+          );
+          for (const e of BOX_EDGES) {
+            const c = bpC[e]!;
+            bpPos.push(c.x, c.y, c.z);
+            bpArrive.push(e & 2 ? b : a);
+          }
+        };
+        {
+          const m = new THREE.Matrix4(),
+            box = new THREE.Box3(),
+            size = new THREE.Vector3(),
+            mid = new THREE.Vector3();
+          // only what stays (site kit leaves again) and arrives before the drawing fades
+          const keeps = (a: number, c: number) => c > 1.5 && a < 0.7;
+          // architecture only, so the drawing reads clean: columns (tall), and walls, slabs,
+          // beams and glazing (long and broad). Stair treads, shelves, furniture and small
+          // fittings are left out.
+          const major = (s: T.Vector3) => {
+            const [d0, d1, d2] = [s.x, s.y, s.z].sort((a, b) => a - b) as [number, number, number];
+            return d0 >= 0 && d2 >= 2.5 && (d1 >= 1.2 || (s.y >= 2.6 && d1 >= 0.2));
+          };
+          // the structure: plinth, beams and slabs
+          for (const it of parts.conc)
+            if (keeps(it.a, it.c) && major(it.s)) outline(m.compose(it.p, it.r, it.s), it.a, it.b);
+          // the brick wall as one box, climbing course by course
+          outline(
+            m.compose(
+              mid.set((WALL.x0 + WALL.x1) / 2, (WALL.y0 + WALL.y1) / 2, (WALL.z0 + WALL.z1) / 2),
+              new THREE.Quaternion(),
+              size.set(WALL.x1 - WALL.x0, WALL.y1 - WALL.y0, WALL.z1 - WALL.z0),
+            ),
+            0.36,
+            0.54,
+          );
+          // the finishes: walls, glazing, roof, terrace (big boxes only, no small fittings)
+          scene.updateMatrixWorld(true);
+          for (const it of pieces) {
+            const o = it.o as T.Mesh;
+            if (!o.isMesh || !keeps(it.a, it.c)) continue;
+            o.geometry.computeBoundingBox();
+            box.copy(o.geometry.boundingBox!).applyMatrix4(o.matrixWorld);
+            box.getSize(size);
+            if (!major(size)) continue;
+            outline(m.compose(box.getCenter(mid), new THREE.Quaternion(), size), it.a, it.b);
+          }
+        }
+        const bpGeo = new THREE.BufferGeometry();
+        bpGeo.setAttribute("position", new THREE.Float32BufferAttribute(bpPos, 3));
+        bpGeo.setAttribute("aArrive", new THREE.Float32BufferAttribute(bpArrive, 1));
+        {
+          // trace order: from the ground up, sweeping across from the left
+          bpGeo.computeBoundingBox();
+          const { min, max } = bpGeo.boundingBox!;
+          const order = new Float32Array(bpPos.length / 3);
+          for (let i = 0; i < order.length; i++) {
+            const nx = (bpPos[i * 3]! - min.x) / (max.x - min.x || 1);
+            const ny = (bpPos[i * 3 + 1]! - min.y) / (max.y - min.y || 1);
+            order[i] = 0.9 * (0.7 * ny + 0.3 * nx);
+          }
+          bpGeo.setAttribute("aOrder", new THREE.BufferAttribute(order, 1));
+        }
+        const bpMat = new THREE.ShaderMaterial({
+          uniforms: { uReveal: { value: reduced ? 1.2 : 0 }, uQ: { value: 0 }, uTime },
+          vertexShader: /* glsl */ `
+            attribute float aArrive;
+            attribute float aOrder;
+            varying float vArrive;
+            varying float vOrder;
+            varying vec3 vW;
+            void main() {
+              vArrive = aArrive;
+              vOrder = aOrder;
+              vec4 w = modelMatrix * vec4(position, 1.0);
+              vW = w.xyz;
+              gl_Position = projectionMatrix * viewMatrix * w;
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform float uReveal;
+            uniform float uQ;
+            uniform float uTime;
+            varying float vArrive;
+            varying float vOrder;
+            varying vec3 vW;
+            void main() {
+              // drawn on in order, a bright pen tip leading the line
+              float on = smoothstep(vOrder, vOrder + 0.03, uReveal);
+              float tip = on * (1.0 - smoothstep(0.0, 0.1, uReveal - vOrder));
+              // filled in by the real build, then the whole drawing bows out
+              float fill = 1.0 - smoothstep(vArrive - 0.004, vArrive + 0.02, uQ);
+              float fade = 1.0 - smoothstep(0.6, 0.72, uQ);
+              // a slow glint travelling over the drawing
+              float glint = pow(0.5 + 0.5 * sin(vW.x * 0.28 + vW.y * 0.55 + vW.z * 0.18 - uTime * 1.3), 14.0);
+              vec3 gold = vec3(1.0, 0.7, 0.36);
+              gl_FragColor = vec4(gold * (0.6 + 1.1 * glint + 2.2 * tip), on * fill * fade * 0.8);
+            }`,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const blueprint = new THREE.LineSegments(bpGeo, bpMat);
+        blueprint.frustumCulled = false;
+        blueprint.renderOrder = 5;
+        scene.add(blueprint);
+
         // ---------- build animation, driven by story progress q ----------
         const ease = (x: number) => 1 - Math.pow(1 - x, 3);
         const win = (q: number, a: number, b: number) => clamp01((q - a) / (b - a));
@@ -3655,6 +3777,10 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           zoomFrom = new THREE.Vector3(),
           zoomLook = new THREE.Vector3();
         const baseFov = camera.fov;
+        // where the opening fly-in starts: high over the lake, the plot and city ahead
+        const FLY_FROM = new THREE.Vector3(-26, 30, 62),
+          FLY_LOOK = new THREE.Vector3(-3, 2, -4);
+        let fly = -1; // -1 until the first frame decides whether to fly at all
         let fadeArmed = false;
         setTimeout(() => {
           // the 1.6 s intro fade is done; later fades (into the contact form) follow the scroll
@@ -3673,6 +3799,14 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           uTime.value = t;
           if (!reduced) life(t);
           build(Math.min(1, p / EXT), t);
+          const qNow = Math.min(1, p / EXT);
+          bpMat.uniforms["uQ"]!.value = qNow;
+          blueprint.visible = qNow < 0.72;
+          if (!reduced && introAt >= 0)
+            bpMat.uniforms["uReveal"]!.value = Math.min(
+              1.2,
+              Math.max(0, (performance.now() - introAt - 900) / 2600) * 1.2,
+            );
           craneTick(Math.min(1, p / EXT), t);
           door.position.x =
             (DOOR.x0 + DOOR.x1) / 2 + ease(win(p, 0.79, 0.82)) * (DOOR.x1 - DOOR.x0 - 0.05);
@@ -3710,6 +3844,26 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
             const u = held(inPath.length, Math.min(1, (p - EXT) / (ZOOM - EXT)));
             inPos.getPoint(u, camPos);
             inLook.getPoint(u, look);
+          }
+          // the opening: a glide down from high over the lake and city to the plot as the
+          // intro screen lifts. Scrolling takes over at once; skipped for reduced motion and
+          // for a page that opens part-way down.
+          if (fly < 1) {
+            const now = performance.now();
+            if (fly < 0) fly = reduced || target > 0.01 ? 1 : 0;
+            if (introAt < 0 && now - mountAt > 4500) introAt = now;
+            const k = introAt < 0 ? 0 : clamp01((now - introAt) / 3600);
+            fly = Math.max(fly, k * k * (3 - 2 * k));
+            if (p > 0.004) fly += (1 - fly) * 0.12;
+            if (fly > 0.999) fly = 1;
+            lastActivity = now; // keep full frame rate while flying
+            const drop = 1 - Math.pow(1 - fly, 2.2); // height comes down a little ahead
+            camPos.set(
+              lerp(FLY_FROM.x, camPos.x, fly),
+              lerp(FLY_FROM.y, camPos.y, drop),
+              lerp(FLY_FROM.z, camPos.z, fly),
+            );
+            look.lerpVectors(FLY_LOOK, look, fly);
           }
           // the handover shot can be turned by dragging; the turn fades out either side of it
           turnable = win(p, 0.7, 0.73) * (1 - win(p, 0.775, 0.79));
@@ -3775,11 +3929,16 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           // pin-sharp for the zoom into the laptop screen
           if (dof?.enabled) {
             const u = dof.uniforms;
-            u["focus"]!.value = camPos.distanceTo(look);
+            // the opening focuses on the brick in front of the blueprint, then on the shot
+            u["focus"]!.value = lerp(
+              camPos.distanceTo(heroBrick.position),
+              camPos.distanceTo(look),
+              ease(win(p, 0.01, 0.06)),
+            );
             u["near"]!.value = camera.near;
             u["far"]!.value = camera.far;
             u["strength"]!.value =
-              lerp(2.4, 0.45, ease(win(p, 0.02, 0.08))) +
+              lerp(1.15, 0.45, ease(win(p, 0.02, 0.08))) +
               0.5 * win(p, 0.8, 0.84) -
               0.95 * win(p, 0.9, ZOOM);
             renderer.getDrawingBufferSize(u["res"]!.value as T.Vector2);
@@ -3798,8 +3957,11 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
           // wide screens: hold the villa right of centre while the hero text is up
           const { w, h } = size();
-          const shift = w >= 1024 ? 0.14 * (1 - clamp01(p / 0.08)) : 0;
-          if (shift > 0.001) camera.setViewOffset(w, h, -w * shift, 0, w, h);
+          const heroUp = 1 - clamp01(p / 0.08);
+          const shift = w >= 1024 ? 0.14 * heroUp : 0;
+          // portrait phones: lift the opening shot into the clear space above the hero text
+          const lift = w < h ? 0.24 * heroUp : 0;
+          if (shift > 0.001 || lift > 0.001) camera.setViewOffset(w, h, -w * shift, h * lift, w, h);
           else if (camera.view?.enabled) camera.clearViewOffset();
 
           // last moment: the canvas fades to the page's own background as the form arrives
@@ -3911,6 +4073,9 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
 
         render();
         requestAnimationFrame(() => (renderer.domElement.style.opacity = "1"));
+        // the 3D opening is live: the page's photo fallback for the hero steps aside
+        document.documentElement.classList.add("lux-live");
+        emit("lux:live");
         if (!reduced) raf = requestAnimationFrame(loop);
 
         cleanup = () => {
@@ -3923,6 +4088,8 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
           window.removeEventListener("pointermove", onDrag);
           window.removeEventListener("pointerup", onUp);
           document.documentElement.style.cursor = "";
+          document.documentElement.classList.remove("lux-live");
+          bpMat.dispose();
           geos.forEach((g) => g.dispose());
           scene.traverse((o) => (o as T.Mesh).geometry?.dispose());
           Object.values(M).forEach((m) => m.dispose());
