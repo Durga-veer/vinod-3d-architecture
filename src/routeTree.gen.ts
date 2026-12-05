@@ -15,6 +15,9 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedPortalRouteImport } from './routes/_authenticated/portal'
+import { Route as QTokenRouteImport } from './routes/q.$token'
+import { Route as ApiCronTickRouteImport } from './routes/api/cron.tick'
+import { Route as ApiWebhooksWhatsappRouteImport } from './routes/api/webhooks.whatsapp'
 import { Route as AuthenticatedAdminProjectsIdRouteImport } from './routes/_authenticated/admin_.projects.$id'
 import { Route as AuthenticatedAdminQuotesIdRouteImport } from './routes/_authenticated/admin_.quotes.$id'
 
@@ -47,6 +50,21 @@ const AuthenticatedPortalRoute = AuthenticatedPortalRouteImport.update({
   path: '/portal',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const QTokenRoute = QTokenRouteImport.update({
+  id: '/q/$token',
+  path: '/q/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronTickRoute = ApiCronTickRouteImport.update({
+  id: '/api/cron/tick',
+  path: '/api/cron/tick',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksWhatsappRoute = ApiWebhooksWhatsappRouteImport.update({
+  id: '/api/webhooks/whatsapp',
+  path: '/api/webhooks/whatsapp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminProjectsIdRoute =
   AuthenticatedAdminProjectsIdRouteImport.update({
     id: '/admin_/projects/$id',
@@ -66,6 +84,9 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/portal': typeof AuthenticatedPortalRoute
+  '/q/$token': typeof QTokenRoute
+  '/api/cron/tick': typeof ApiCronTickRoute
+  '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/admin/projects/$id': typeof AuthenticatedAdminProjectsIdRoute
   '/admin/quotes/$id': typeof AuthenticatedAdminQuotesIdRoute
 }
@@ -75,6 +96,9 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/portal': typeof AuthenticatedPortalRoute
+  '/q/$token': typeof QTokenRoute
+  '/api/cron/tick': typeof ApiCronTickRoute
+  '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/admin/projects/$id': typeof AuthenticatedAdminProjectsIdRoute
   '/admin/quotes/$id': typeof AuthenticatedAdminQuotesIdRoute
 }
@@ -86,6 +110,9 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/portal': typeof AuthenticatedPortalRoute
+  '/q/$token': typeof QTokenRoute
+  '/api/cron/tick': typeof ApiCronTickRoute
+  '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/_authenticated/admin_/projects/$id': typeof AuthenticatedAdminProjectsIdRoute
   '/_authenticated/admin_/quotes/$id': typeof AuthenticatedAdminQuotesIdRoute
 }
@@ -97,6 +124,9 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/admin'
     | '/portal'
+    | '/q/$token'
+    | '/api/cron/tick'
+    | '/api/webhooks/whatsapp'
     | '/admin/projects/$id'
     | '/admin/quotes/$id'
   fileRoutesByTo: FileRoutesByTo
@@ -106,6 +136,9 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/admin'
     | '/portal'
+    | '/q/$token'
+    | '/api/cron/tick'
+    | '/api/webhooks/whatsapp'
     | '/admin/projects/$id'
     | '/admin/quotes/$id'
   id:
@@ -116,6 +149,9 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/_authenticated/admin'
     | '/_authenticated/portal'
+    | '/q/$token'
+    | '/api/cron/tick'
+    | '/api/webhooks/whatsapp'
     | '/_authenticated/admin_/projects/$id'
     | '/_authenticated/admin_/quotes/$id'
   fileRoutesById: FileRoutesById
@@ -125,6 +161,9 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  QTokenRoute: typeof QTokenRoute
+  ApiCronTickRoute: typeof ApiCronTickRoute
+  ApiWebhooksWhatsappRoute: typeof ApiWebhooksWhatsappRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -171,6 +210,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPortalRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/q/$token': {
+      id: '/q/$token'
+      path: '/q/$token'
+      fullPath: '/q/$token'
+      preLoaderRoute: typeof QTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/tick': {
+      id: '/api/cron/tick'
+      path: '/api/cron/tick'
+      fullPath: '/api/cron/tick'
+      preLoaderRoute: typeof ApiCronTickRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/whatsapp': {
+      id: '/api/webhooks/whatsapp'
+      path: '/api/webhooks/whatsapp'
+      fullPath: '/api/webhooks/whatsapp'
+      preLoaderRoute: typeof ApiWebhooksWhatsappRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin_/projects/$id': {
       id: '/_authenticated/admin_/projects/$id'
       path: '/admin/projects/$id'
@@ -210,6 +270,9 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  QTokenRoute: QTokenRoute,
+  ApiCronTickRoute: ApiCronTickRoute,
+  ApiWebhooksWhatsappRoute: ApiWebhooksWhatsappRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

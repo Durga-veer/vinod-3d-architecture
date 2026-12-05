@@ -8,6 +8,7 @@ import {
   duplicateQuote,
   getQuote,
   saveQuote,
+  sendQuoteToClient,
   setQuoteStatus,
   type QuoteDetail,
 } from "@/lib/quotes.functions";
@@ -92,6 +93,8 @@ function QuoteEditorPage() {
   const fetchQuote = useServerFn(getQuote);
   const save = useServerFn(saveQuote);
   const setStatus = useServerFn(setQuoteStatus);
+  const sendToClient = useServerFn(sendQuoteToClient);
+  const [sentLink, setSentLink] = useState<string | null>(null);
   const duplicate = useServerFn(duplicateQuote);
   const startProject = useServerFn(createProjectFromQuote);
   const remove = useServerFn(deleteQuote);
@@ -225,6 +228,39 @@ function QuoteEditorPage() {
       await queryClient.invalidateQueries({ queryKey: ["admin-leads"] });
     }, `Marked as ${status}.`);
 
+  const handleSend = async () => {
+    if (dirty) return setMessage({ kind: "error", text: "Save your changes first." });
+    if (!draft.items.length)
+      return setMessage({ kind: "error", text: "Add at least one line before sending." });
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await sendToClient({ data: { id } });
+      setSentLink(res.url);
+      setMessage({
+        kind: "ok",
+        text: !res.queued
+          ? "Marked as sent. Automations are off, so share the link below yourself."
+          : res.simulated
+            ? "Sent in test mode (WhatsApp isn't connected yet): see it in Admin → Automations."
+            : "Sent. The client got a WhatsApp link to view, download and accept the quote.",
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin-quote", id] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-quotes"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-leads"] });
+    } catch (err) {
+      setMessage({
+        kind: "error",
+        text:
+          err instanceof Error && err.message.length < 160
+            ? err.message
+            : "Couldn't send the quote.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const shareText = `Hi ${draft.clientName}, here is your quotation ${quote.quote_number} from Vinod Constructions for your ${draft.projectType.toLowerCase()} project. Total: ${formatINR(totals.total)} including GST${draft.validUntil ? `, valid until ${new Date(draft.validUntil).toLocaleDateString("en-IN")}` : ""}. I'm attaching the PDF here.`;
 
   return (
@@ -259,19 +295,43 @@ function QuoteEditorPage() {
           >
             Print / Save PDF
           </button>
+          {!locked && (
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={busy || dirty}
+              title={dirty ? "Save your changes first" : undefined}
+              className="rounded-md border border-primary px-4 py-2 font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
+            >
+              {quote.status === "sent" ? "Send again" : "Send to client"}
+            </button>
+          )}
           <a
-            href={waLink(shareText, draft.clientPhone)}
+            href={waLink(
+              sentLink
+                ? `${shareText.replace(" I'm attaching the PDF here.", "")} View and accept it here: ${sentLink}`
+                : shareText,
+              draft.clientPhone,
+            )}
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-md border border-border px-4 py-2 hover:border-primary"
           >
-            WhatsApp client
+            WhatsApp yourself
           </a>
         </div>
       </div>
       <p className="no-print mt-2 text-xs text-muted-foreground">
-        WhatsApp links only prefill the message text—use <strong>Print / Save PDF</strong> first,
-        then attach the saved PDF in WhatsApp.
+        <strong>Send to client</strong> WhatsApps them a link to view, download and accept the
+        quote, and follows up automatically.{" "}
+        {sentLink && (
+          <>
+            Link:{" "}
+            <a href={sentLink} target="_blank" rel="noopener noreferrer" className="underline">
+              {sentLink}
+            </a>
+          </>
+        )}
       </p>
 
       {message && (

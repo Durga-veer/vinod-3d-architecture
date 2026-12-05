@@ -7,7 +7,13 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { generateText } from "@/lib/ai.server";
 import { extractJson } from "@/lib/ai-prompts";
 
-export type AiFeature = "lead_assist" | "quote_wording" | "diary_polish" | "site_assistant";
+export type AiFeature =
+  | "lead_assist"
+  | "quote_wording"
+  | "diary_polish"
+  | "site_assistant"
+  | "inbound_reply"
+  | "progress_summary";
 
 const TIMEOUT_MS = 25_000;
 
@@ -17,6 +23,9 @@ const LIMITS: Record<AiFeature, { perActor: number; windowMin: number }> = {
   quote_wording: { perActor: 60, windowMin: 60 },
   diary_polish: { perActor: 60, windowMin: 60 },
   site_assistant: { perActor: 15, windowMin: 10 },
+  // automation (actor "system:whatsapp" / "system:progress"): generous, but a runaway loop stops
+  inbound_reply: { perActor: 300, windowMin: 60 },
+  progress_summary: { perActor: 200, windowMin: 60 },
 };
 const SITE_ASSISTANT_GLOBAL_PER_HOUR = 400;
 

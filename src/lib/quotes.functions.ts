@@ -118,13 +118,7 @@ export const createQuote = createServerFn({ method: "POST" })
     await assertAdmin(context);
     const db = context.supabase;
 
-    let header: {
-      client_name: string;
-      client_phone: string;
-      project_type: string;
-      lead_id: string | null;
-      built_up_area: number | null;
-    };
+    let header: DraftHeader;
     if ("leadId" in data) {
       const { data: lead, error } = await db
         .from("enquiry_leads")
@@ -150,46 +144,70 @@ export const createQuote = createServerFn({ method: "POST" })
       };
     }
 
-    const valid = new Date();
-    valid.setDate(valid.getDate() + VALID_DAYS);
-    const { data: quote, error } = await db
-      .from("quotes")
-      // quote_number is overwritten by the database trigger (VC-YYYY-NNNN)
-      .insert({
-        ...header,
-        quote_number: "pending",
-        terms: DEFAULT_TERMS,
-        valid_until: isoDate(valid),
-        created_by: context.userId,
-      })
-      .select("id")
-      .single();
-    if (error) fail("create", error);
-
-    // Pre-fill one line from the owner's rate card when we know the area and type.
-    const key = rateKeyFor(header.project_type);
-    if (key && header.built_up_area) {
-      const { data: card } = await db
-        .from("rate_cards")
-        .select("rate_lo, rate_hi, base_months, months_per_1000")
-        .eq("project_type", key)
-        .maybeSingle();
-      const rc = card
-        ? {
-            lo: card.rate_lo,
-            hi: card.rate_hi,
-            base: Number(card.base_months),
-            perK: Number(card.months_per_1000),
-          }
-        : DEFAULT_SITE_DATA.rates[key];
-      const lines = starterLines(key, header.built_up_area, rc);
-      const { error: itemsErr } = await db
-        .from("quote_items")
-        .insert(lines.map((l, i) => ({ ...l, quote_id: quote.id, sort_order: i })));
-      if (itemsErr) fail("starter items", itemsErr);
-    }
-    return { id: quote.id };
+    return createDraftQuote(db, header, context.userId);
   });
+
+export type DraftHeader = {
+  client_name: string;
+  client_phone: string;
+  project_type: string;
+  lead_id: string | null;
+  built_up_area: number | null;
+};
+
+/**
+ * Inserts a draft quote, pre-filled with one line from the owner's rate card when the
+ * type and area are known. Shared by the admin "Create quote" button and the automatic
+ * preliminary estimate (which passes the service-role client and no creator).
+ */
+export async function createDraftQuote(
+  db: SupabaseClient<Database>,
+  header: DraftHeader,
+  createdBy: string | null,
+) {
+  const valid = new Date();
+  valid.setDate(valid.getDate() + VALID_DAYS);
+  const { data: quote, error } = await db
+    .from("quotes")
+    // quote_number is overwritten by the database trigger (VC-YYYY-NNNN)
+    .insert({
+      ...header,
+      quote_number: "pending",
+      terms: DEFAULT_TERMS,
+      valid_until: isoDate(valid),
+      created_by: createdBy,
+    })
+    .select("id")
+    .single();
+  if (error) fail("create", error);
+
+  // Pre-fill one line from the owner's rate card when we know the area and type.
+  const key = rateKeyFor(header.project_type);
+  if (key && header.built_up_area) {
+    const { data: card } = await db
+      .from("rate_cards")
+      .select("rate_lo, rate_hi, base_months, months_per_1000")
+      .eq("project_type", key)
+      .maybeSingle();
+    const rc = card
+      ? {
+          lo: card.rate_lo,
+          hi: card.rate_hi,
+          base: Number(card.base_months),
+          perK: Number(card.months_per_1000),
+        }
+      : DEFAULT_SITE_DATA.rates[key];
+    const lines = starterLines(key, header.built_up_area, rc);
+    const { error: itemsErr } = await db
+      .from("quote_items")
+      .insert(lines.map((l, i) => ({ ...l, quote_id: quote.id, sort_order: i })));
+    if (itemsErr) fail("starter items", itemsErr);
+  }
+  return { id: quote.id };
+}
+
+/** Area from an estimator lead's details ("3,000 sq ft · …"). */
+export const leadArea = (details: string | null) => areaFrom(details);
 
 // ---------- save ----------
 
@@ -365,4 +383,19 @@ export const deleteQuote = createServerFn({ method: "POST" })
     if (error) fail("delete", error);
     if (!count) throw new Error("Only draft quotes can be deleted.");
     return { ok: true };
+  });
+
+// ---------- send to client ----------
+
+/**
+ * Send the quote: mark it sent, create a public link the client can open, download and
+ * accept, and WhatsApp it to them automatically (when automations are on).
+ */
+export const sendQuoteToClient = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { sendQuote } = await import("@/lib/automation.server");
+    return sendQuote(data.id);
   });

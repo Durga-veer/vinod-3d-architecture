@@ -181,45 +181,53 @@ export const createProjectFromQuote = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ quoteId: uuid }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
-    const db = context.supabase;
-    const { data: existing } = await db
-      .from("client_projects")
-      .select("id")
-      .eq("quote_id", data.quoteId)
-      .maybeSingle();
-    if (existing) return { id: existing.id };
-
-    const { data: q, error } = await db
-      .from("quotes")
-      .select(
-        "id, status, client_name, project_type, site_location, gst_percent, discount, quote_items(quantity, rate)",
-      )
-      .eq("id", data.quoteId)
-      .maybeSingle();
-    if (error) fail("read quote", error);
-    if (!q) throw new Error("That quote no longer exists.");
-    if (q.status !== "accepted") throw new Error("Only accepted quotes can start a project.");
-
-    const total = quoteTotals(q.quote_items, {
-      gstPercent: q.gst_percent,
-      discount: q.discount,
-    }).total;
-    const { data: p, error: insErr } = await db
-      .from("client_projects")
-      .insert({
-        title: `${q.project_type} for ${q.client_name}`.slice(0, 120),
-        location: q.site_location,
-        quote_id: q.id,
-        contract_value: total,
-        start_date: today(),
-        stage: "Site marking",
-      })
-      .select("id")
-      .single();
-    if (insErr) fail("create project", insErr);
-    await seedMilestones(db, p.id, today(), null);
-    return { id: p.id };
+    return startProjectFromQuote(context.supabase, data.quoteId);
   });
+
+/**
+ * Creates the project for an accepted quote (once; later calls return the same project),
+ * with its seven stage milestones. Used by the admin button and when a client accepts
+ * the quote online (then with the service-role client).
+ */
+export async function startProjectFromQuote(db: SupabaseClient<Database>, quoteId: string) {
+  const { data: existing } = await db
+    .from("client_projects")
+    .select("id")
+    .eq("quote_id", quoteId)
+    .maybeSingle();
+  if (existing) return { id: existing.id };
+
+  const { data: q, error } = await db
+    .from("quotes")
+    .select(
+      "id, status, client_name, project_type, site_location, gst_percent, discount, quote_items(quantity, rate)",
+    )
+    .eq("id", quoteId)
+    .maybeSingle();
+  if (error) fail("read quote", error);
+  if (!q) throw new Error("That quote no longer exists.");
+  if (q.status !== "accepted") throw new Error("Only accepted quotes can start a project.");
+
+  const total = quoteTotals(q.quote_items, {
+    gstPercent: q.gst_percent,
+    discount: q.discount,
+  }).total;
+  const { data: p, error: insErr } = await db
+    .from("client_projects")
+    .insert({
+      title: `${q.project_type} for ${q.client_name}`.slice(0, 120),
+      location: q.site_location,
+      quote_id: q.id,
+      contract_value: total,
+      start_date: today(),
+      stage: "Site marking",
+    })
+    .select("id")
+    .single();
+  if (insErr) fail("create project", insErr);
+  await seedMilestones(db, p.id, today(), null);
+  return { id: p.id };
+}
 
 // ---------- milestones ----------
 

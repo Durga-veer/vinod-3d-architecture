@@ -11,6 +11,8 @@ import {
   PROJECT_STAGES,
   updateClientProjectStage,
 } from "@/lib/portal.functions";
+import { AutomationsPanel } from "@/components/admin/AutomationsPanel";
+import { InboxPanel, NeedsYouBanner } from "@/components/admin/InboxPanel";
 import { InsightsPanel } from "@/components/admin/InsightsPanel";
 import { LeadAssist } from "@/components/admin/LeadAssist";
 import { QuotesPanel } from "@/components/admin/QuotesPanel";
@@ -40,7 +42,7 @@ function AdminDashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [tab, setTab] = useState<
-    "today" | "leads" | "quotes" | "projects" | "website" | "insights"
+    "today" | "leads" | "quotes" | "projects" | "website" | "insights" | "inbox" | "automations"
   >("today");
   const newQuote = useServerFn(createQuote);
   const [quotingLead, setQuotingLead] = useState<string | null>(null);
@@ -229,6 +231,28 @@ function AdminDashboardPage() {
                 >
                   Website
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("inbox")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "inbox"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Inbox
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("automations")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "automations"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Automations
+                </button>
               </div>
             </div>
 
@@ -250,6 +274,25 @@ function AdminDashboardPage() {
                         <span className="rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 text-xs text-primary">
                           {lead.project_type}
                         </span>
+                        {lead.source && (
+                          <span className="rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
+                            {lead.source}
+                          </span>
+                        )}
+                        {lead.score != null && (
+                          <span
+                            title="AI lead score (0-100)"
+                            className={`rounded-full px-2.5 py-0.5 text-xs ${lead.score >= 70 ? "bg-primary/20 text-primary" : "border border-border text-muted-foreground"}`}
+                          >
+                            {lead.score >= 70 ? "Hot " : "Score "}
+                            {lead.score}
+                          </span>
+                        )}
+                        {lead.opted_out && (
+                          <span className="rounded-full border border-destructive/40 px-2.5 py-0.5 text-xs text-destructive">
+                            No messages
+                          </span>
+                        )}
                       </div>
                       <p className="text-sm text-muted-foreground">
                         {lead.phone} · {new Date(lead.created_at).toLocaleString()}
@@ -308,13 +351,22 @@ function AdminDashboardPage() {
               </div>
             )}
 
-            {tab === "today" && <TodayPanel onOpenLeads={() => setTab("leads")} />}
+            {tab === "today" && (
+              <div className="space-y-4">
+                <NeedsYouBanner onOpen={() => setTab("inbox")} />
+                <TodayPanel onOpenLeads={() => setTab("leads")} />
+              </div>
+            )}
 
             {tab === "quotes" && <QuotesPanel />}
 
             {tab === "insights" && <InsightsPanel />}
 
             {tab === "website" && <WebsitePanel />}
+
+            {tab === "inbox" && <InboxPanel />}
+
+            {tab === "automations" && <AutomationsPanel />}
 
             {tab === "projects" && (
               <div className="space-y-6">
