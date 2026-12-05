@@ -1,0 +1,44 @@
+# Run the automations every 10 minutes (free, no Lovable credits)
+
+Timed messages are lead follow-ups, quote reminders, payment reminders, weekly progress, the 8 AM summary and after-handover messages. They are sent by a job at `/api/cron/tick`. Something has to call that address every 10 minutes. These steps use **cron-job.org**, which is free.
+
+Quiet hours are handled by the site itself (no messages 9 PM–8 AM by default), so the scheduler can run all day.
+
+## 1. Make a secret key
+
+Run this in PowerShell on your computer. It prints a long random key; copy it.
+
+```powershell
+$b = New-Object byte[] 36; [Security.Cryptography.RNGCryptoServiceProvider]::Create().GetBytes($b); [Convert]::ToBase64String($b) -replace '[+/=]',''
+```
+
+Keep it private. Don't paste it into chats, the code or GitHub.
+
+## 2. Add the key to Lovable
+
+In your Lovable project, open the **Cloud → Secrets** screen and add a secret:
+
+- Name: `AUTOMATION_CRON_KEY`
+- Value: the key from step 1 (at least 32 characters)
+
+## 3. Create the job on cron-job.org
+
+1. Sign up at cron-job.org (free) and choose **Create cronjob**.
+2. **Title:** Vinod automations.
+3. **URL:** your published site address followed by `/api/cron/tick`, for example `https://vinodconstructions.lovable.app/api/cron/tick`.
+4. **Schedule:** every 10 minutes.
+5. Open the **Advanced** section:
+   - **Request method:** `POST`
+   - **Headers:** add one header. Key `Authorization`, value `Bearer ` followed by your key (one space after *Bearer*).
+   - **Timeout:** the longest it allows.
+6. Turn on **failure notifications** so you get an email if it stops working, then **Create**.
+
+## 4. Check it
+
+- On cron-job.org, use **Test run** or wait 10 minutes and open the job's history.
+  - **200:** working. The reply looks like `{"queued":0,"expired":0,"sent":0,"simulated":0}`.
+  - **401:** the key in the header doesn't match the Lovable secret. Check for missing `Bearer ` or extra spaces.
+  - **500:** the `AUTOMATION_CRON_KEY` secret isn't there yet, or the site hasn't been republished since you added it.
+- In the admin, open **Automations**. The card "Every-10-minute job" turns green once the key is set.
+
+Messages still only go out when the main switch in Automations is on. Until WhatsApp is connected, they appear in the log as "test".

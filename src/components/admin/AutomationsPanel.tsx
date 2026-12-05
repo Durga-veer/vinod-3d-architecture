@@ -117,7 +117,7 @@ export function AutomationsPanel() {
             />
           </label>
         </div>
-        <div className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+        <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Status ok={data.connection.whatsapp} label="WhatsApp sending">
             {data.connection.whatsapp
               ? "Connected"
@@ -128,6 +128,11 @@ export function AutomationsPanel() {
           </Status>
           <Status ok={!!data.connection.siteUrl} label="Quote links">
             {data.connection.siteUrl ?? "Website address not set"}
+          </Status>
+          <Status ok={data.connection.scheduler} label="Every-10-minute job">
+            {data.connection.scheduler
+              ? "Scheduler key set. Reminders and follow-ups run by themselves."
+              : "Not set up: timed messages only go out when you press Run now."}
           </Status>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">

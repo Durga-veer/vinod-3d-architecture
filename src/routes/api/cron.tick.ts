@@ -9,9 +9,15 @@ export const Route = createFileRoute("/api/cron/tick")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { authenticateCronRequest } = await import("@/integrations/supabase/cron-auth");
-        const denied = await authenticateCronRequest(request);
-        if (denied) return denied;
+        // an outside scheduler (cron-job.org) with its own key, or Lovable's database scheduler
+        const { matchesCronKey } = await import("@/lib/cron-key");
+        if (
+          !matchesCronKey(request.headers.get("authorization"), process.env["AUTOMATION_CRON_KEY"])
+        ) {
+          const { authenticateCronRequest } = await import("@/integrations/supabase/cron-auth");
+          const denied = await authenticateCronRequest(request);
+          if (denied) return denied;
+        }
         try {
           const { runTick } = await import("@/lib/automation.server");
           return Response.json(await runTick());

@@ -63,6 +63,7 @@ export const getAutomationOverview = createServerFn({ method: "GET" })
         whatsapp: env("WHATSAPP_TOKEN") && env("WHATSAPP_PHONE_ID"),
         webhook: env("WHATSAPP_APP_SECRET") && env("WHATSAPP_VERIFY_TOKEN"),
         siteUrl: process.env["PUBLIC_SITE_URL"]?.trim() || null,
+        scheduler: (process.env["AUTOMATION_CRON_KEY"]?.trim().length ?? 0) >= 32,
       },
       automations: AUTOMATIONS,
       log: log.data ?? [],
