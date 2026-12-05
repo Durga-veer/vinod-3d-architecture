@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { lovable } from "@/integrations/lovable";
 import { supabase } from "@/integrations/supabase/client";
+
+const GOOGLE_SIGNIN = import.meta.env["VITE_GOOGLE_SIGNIN"] === "on";
 
 const authSearchSchema = z.object({
   redirect: z.string().optional(),
@@ -107,13 +108,14 @@ function AuthPage() {
     }
   }
 
-  // Google only: clients of a construction firm shouldn't be offered a Lovable account sign-in.
+  // Google sign-in through Supabase; shown only once Google is set up there (VITE_GOOGLE_SIGNIN=on).
   async function handleOAuth(provider: "google") {
     setError(null);
     setBusy(true);
     try {
-      const { error: err } = await lovable.auth.signInWithOAuth(provider, {
-        redirect_uri: `${window.location.origin}/auth`,
+      const { error: err } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: `${window.location.origin}/auth` },
       });
       if (err) throw err;
     } catch (err) {
@@ -218,7 +220,7 @@ function AuthPage() {
           </button>
         </form>
 
-        {mode !== "forgot" && (
+        {mode !== "forgot" && GOOGLE_SIGNIN && (
           <div className="mt-5 grid gap-2 border-t border-border pt-5">
             <button
               type="button"

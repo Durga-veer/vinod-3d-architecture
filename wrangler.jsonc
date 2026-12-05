@@ -1,0 +1,8 @@
+// Free Cloudflare Workers hosting. `npm run build` merges this into the generated
+// .output/server/wrangler.json, and `npx wrangler deploy` publishes it.
+// The Worker in the Cloudflare dashboard must have exactly this name.
+{
+  "name": "vinod-constructions",
+  // Keep the keys typed into the Cloudflare dashboard when a new version is deployed.
+  "keep_vars": true,
+}

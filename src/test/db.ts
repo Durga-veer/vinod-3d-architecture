@@ -87,6 +87,16 @@ export async function testDb() {
   return db;
 }
 
+/** A fresh database with only the Supabase stand-ins: no migrations and no default grants. */
+export async function emptySupabaseDb() {
+  const db = new PGlite({ extensions: { btree_gist, citext, pgcrypto, uuid_ossp, vector } });
+  await db.exec(SUPABASE_SHIM);
+  return db;
+}
+
+/** PGlite can't load these platform extensions; the shim stands in for them. */
+export const stripPlatformExtensions = (sql: string) => sql.replace(PLATFORM_EXTENSIONS, "");
+
 export async function createUser(db: PGlite, email: string) {
   const { rows } = await db.query<{ id: string }>(
     "insert into auth.users (email) values ($1) returning id",

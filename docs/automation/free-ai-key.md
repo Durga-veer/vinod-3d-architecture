@@ -9,8 +9,8 @@ The site's AI uses Google's free Gemini AI: the WhatsApp replies, supervisor voi
 
 No card or payment is needed for the free tier.
 
-## 2. Put it in Lovable
-In your Lovable project, open **Cloud → Secrets** and add:
+## 2. Put it in Cloudflare
+In Cloudflare, open **Workers & Pages → vinod-constructions → Settings → Variables and Secrets → Add**, choose type **Secret**, and add:
 - **Name:** `GEMINI_API_KEY`
 - **Value:** the key you copied
 

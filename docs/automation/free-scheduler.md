@@ -16,9 +16,9 @@ $b = New-Object byte[] 36; [Security.Cryptography.RNGCryptoServiceProvider]::Cre
 
 Keep it private. Don't paste it into chats, the code or GitHub.
 
-## 2. Add the key to Lovable
+## 2. Add the key to your hosting
 
-In your Lovable project, open the **Cloud → Secrets** screen and add a secret:
+In Cloudflare, open **Workers & Pages → vinod-constructions → Settings → Variables and Secrets → Add**, choose type **Secret**, and add:
 
 - Name: `AUTOMATION_CRON_KEY`
 - Value: the key from step 1 (at least 32 characters)
@@ -39,7 +39,7 @@ In your Lovable project, open the **Cloud → Secrets** screen and add a secret:
 
 - On cron-job.org, use **Test run** or wait 10 minutes and open the job's history.
   - **200:** working. The reply looks like `{"queued":0,"expired":0,"sent":0,"simulated":0}`.
-  - **401:** the key in the header doesn't match the Lovable secret. Check for missing `Bearer ` or extra spaces.
+  - **401:** the key in the header doesn't match the secret in Cloudflare. Check for missing `Bearer ` or extra spaces.
   - **500:** the `AUTOMATION_CRON_KEY` secret isn't there yet, or the site hasn't been republished since you added it.
 - In the admin, open **Automations**. The card "Every-10-minute job" turns green once the key is set.
 
