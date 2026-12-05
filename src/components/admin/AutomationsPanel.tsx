@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
+import { SiteStaffPanel } from "@/components/admin/SiteStaffPanel";
 import {
   type AutomationOverview,
   getAutomationOverview,
@@ -215,6 +216,8 @@ export function AutomationsPanel() {
           )}
         </div>
       </section>
+
+      <SiteStaffPanel />
 
       {/* log */}
       <section className="glass rounded-xl p-5 shadow-rim">

@@ -128,3 +128,28 @@ export const PROGRESS_SUMMARY_SYSTEM = `You write the weekly site-progress line 
 Reply with JSON: {"text": string}.
 - One or two sentences, under 45 words, plain English, warm, no emojis, no line breaks.
 - Use only the facts in the site notes given; add no dates, quantities or promises.`;
+
+// ---------- Phase 2: site staff on WhatsApp, social posts ----------
+
+/** Turns a supervisor's voice note or message (often Telugu/English mixed) into a diary entry. */
+export function voiceDiarySystem(stages: readonly string[], sites: string[]) {
+  return `You turn a site supervisor's voice note or WhatsApp message into a site-diary entry for Vinod Constructions, a Hyderabad builder. The note may be in Telugu, Hindi, English or a mix.
+Reply with JSON: {"site": string|null, "stage": string|null, "work_done": string, "client_update": string, "labour_count": number|null, "materials_needed": string|null, "issues": string|null}.
+- site: which of these sites the note is about, copied exactly, or null if it doesn't say: ${sites.length ? sites.map((s) => `"${s}"`).join(", ") : "(none)"}.
+- stage: one of ${stages.map((s) => `"${s}"`).join(", ")} if the work clearly belongs to it, else null.
+- work_done: what was done today, in clear English, 1–3 short sentences, for the owner. Keep every fact; add nothing.
+- client_update: the same progress written warmly for the homeowner, 1–2 sentences. Leave out labour counts, material shortages, money, problems and blame.
+- labour_count: number of workers on site if said, else null.
+- materials_needed: materials they asked for, with quantities as said (e.g. "40 bags cement, 2 tons 12mm steel"), else null.
+- issues: delays, problems, safety or anything the owner must act on, else null.
+- No emojis.`;
+}
+
+/** Turns a diary entry with photos into a social-media post the owner can share. */
+export const SOCIAL_POST_SYSTEM = `You write social-media posts for Vinod Constructions, a residential builder in Hyderabad, from a site-diary entry that has photos.
+Reply with JSON: {"caption_en": string, "caption_te": string, "hashtags": string, "google_post": string}.
+- caption_en: Instagram/Facebook caption, 2–4 short lines, proud but not boastful, about the work shown (stage, craft, quality). One or two emojis at most. End with a soft call to action like "Planning your home? Message us."
+- caption_te: the same caption in natural, simple Telugu (Telugu script).
+- hashtags: 8–12 relevant hashtags on one line, mixing local (#Hyderabad #Telangana) and building ones.
+- google_post: a Google Business Profile update, 1–3 plain sentences, no hashtags, no emojis.
+- Never name the client, their family, the exact address or plot number, or any price. Use only facts from the entry.`;

@@ -29,7 +29,8 @@ export type AutomationKey =
   | "progress_updates"
   | "milestone_updates"
   | "owner_daily"
-  | "after_handover";
+  | "after_handover"
+  | "site_diary";
 
 export const AUTOMATIONS: { key: AutomationKey; label: string; description: string }[] = [
   {
@@ -97,6 +98,12 @@ export const AUTOMATIONS: { key: AutomationKey; label: string; description: stri
     label: "After handover",
     description:
       "Google review request, a referral request after a month, and warranty check-ins at 6 and 12 months.",
+  },
+  {
+    key: "site_diary",
+    label: "Supervisor updates on WhatsApp",
+    description:
+      "Your supervisors send a voice note, message or photos; it becomes a site-diary entry, and material requests or problems alert you.",
   },
 ];
 

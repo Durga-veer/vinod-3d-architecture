@@ -5,6 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import { buildSchedule, STAGES, type Stage } from "@/lib/payments";
 import { quoteTotals } from "@/lib/quote-math";
+import { OFFICE_NOTES, stripOfficeNotes } from "@/lib/site-staff";
 
 /**
  * Construction project management (admin only): project details, the stage timeline,
@@ -370,9 +371,20 @@ export const setUpdateVisibility = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const db = context.supabase;
+    // a supervisor's WhatsApp entry carries office notes (labour, materials, problems):
+    // they are cut off before the client can see the entry
+    let body: string | undefined;
+    if (data.visible) {
+      const { data: row } = await db
+        .from("project_updates")
+        .select("body")
+        .eq("id", data.id)
+        .maybeSingle();
+      if (row && row.body.includes(OFFICE_NOTES)) body = stripOfficeNotes(row.body);
+    }
     const { error } = await db
       .from("project_updates")
-      .update({ visible_to_client: data.visible })
+      .update({ visible_to_client: data.visible, ...(body ? { body } : {}) })
       .eq("id", data.id);
     if (error) fail("update visibility", error);
     const { error: pErr } = await db

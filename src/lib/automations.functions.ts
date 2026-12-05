@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Database } from "@/integrations/supabase/types";
+import type { Database, Json } from "@/integrations/supabase/types";
 import { AUTOMATIONS, type AutomationKey } from "@/lib/automations";
 
 /** Admin screens for the automations: settings, message log and the WhatsApp inbox. */
@@ -94,9 +94,18 @@ export const saveAutomationSettings = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const known = new Set(AUTOMATIONS.map((a) => a.key as string));
+    // keep what else is stored under a switch (e.g. the supervisor list under site_diary)
+    const { data: current } = await context.supabase
+      .from("automation_settings")
+      .select("automations")
+      .eq("id", 1)
+      .maybeSingle();
+    const prev = (current?.automations ?? {}) as Record<string, Record<string, unknown>>;
     const automations = Object.fromEntries(
-      Object.entries(data.automations).filter(([k]) => known.has(k)),
-    );
+      Object.entries(data.automations)
+        .filter(([k]) => known.has(k))
+        .map(([k, v]) => [k, { ...(prev[k] ?? {}), enabled: v.enabled }]),
+    ) as { [key: string]: Json };
     const { error } = await context.supabase
       .from("automation_settings")
       .update({

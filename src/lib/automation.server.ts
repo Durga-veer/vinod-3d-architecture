@@ -36,6 +36,7 @@ import { quoteTotals } from "@/lib/quote-math";
 import { createDraftQuote, leadArea } from "@/lib/quotes.functions";
 import { startProjectFromQuote } from "@/lib/projects.functions";
 import { DEFAULT_SITE_DATA, isRateKey } from "@/lib/site-data";
+import { findStaff, parseStaff } from "@/lib/site-staff";
 import {
   extractJson,
   inboundReplySystem,
@@ -110,7 +111,7 @@ export async function enqueue(messages: PlannedMessage[], extra: Extra = {}) {
 }
 
 /** A free-text reply inside the 24-hour window (AI receptionist, owner's manual reply). */
-async function enqueueText(o: {
+export async function enqueueText(o: {
   automation: string;
   dedupeKey: string;
   to: string;
@@ -501,7 +502,7 @@ export async function sendQuote(quoteId: string, opts: { preliminary?: boolean }
   return { url: link.url, queued, simulated: !whatsappConfigured() };
 }
 
-async function alertOwner(who: string, text: string, key: string) {
+export async function alertOwner(who: string, text: string, key: string) {
   const s = await loadSettings();
   if (!s.owner_phone || !s.master_enabled) return;
   await enqueue([
@@ -729,6 +730,8 @@ type ReplyJson = {
 
 export async function handleInbound(messages: InboundMessage[]) {
   const settings = await loadSettings();
+  const staffOn = settings.automations.site_diary?.enabled !== false;
+  const staff = staffOn ? parseStaff(settings.automations) : [];
   for (const m of messages) {
     const contact = m.from.replace(/\D/g, "");
     const { data: conv } = await db
@@ -764,6 +767,28 @@ export async function handleInbound(messages: InboundMessage[]) {
       )
       .select("id");
     if (!saved?.length) continue; // Meta re-delivered a message we already handled
+
+    // a site supervisor: their message goes to the site diary, never to the AI receptionist
+    const member = findStaff(staff, contact);
+    const savedRow = saved[0];
+    if (member && savedRow) {
+      await db
+        .from("conversations")
+        .update({ last_inbound_at: m.timestamp.toISOString(), ai_paused: true })
+        .eq("id", conv.id);
+      try {
+        const { handleStaffMessage } = await import("@/lib/site-diary.server");
+        await handleStaffMessage(m, member, conv.id, savedRow.id);
+      } catch (e) {
+        console.error("[site-diary] failed:", e instanceof Error ? e.message : e);
+        await alertOwner(
+          member.name,
+          `Couldn't save a site update: ${body ?? "(message)"}`,
+          `site-fail:${m.id}`,
+        );
+      }
+      continue;
+    }
 
     const lead = conv.lead_id
       ? { id: conv.lead_id, opted_out: false }

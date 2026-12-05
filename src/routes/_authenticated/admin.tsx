@@ -13,6 +13,8 @@ import {
 } from "@/lib/portal.functions";
 import { AutomationsPanel } from "@/components/admin/AutomationsPanel";
 import { InboxPanel, NeedsYouBanner } from "@/components/admin/InboxPanel";
+import { PostsPanel } from "@/components/admin/PostsPanel";
+import { SiteEntriesReview } from "@/components/admin/SiteEntriesReview";
 import { InsightsPanel } from "@/components/admin/InsightsPanel";
 import { LeadAssist } from "@/components/admin/LeadAssist";
 import { QuotesPanel } from "@/components/admin/QuotesPanel";
@@ -42,7 +44,15 @@ function AdminDashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [tab, setTab] = useState<
-    "today" | "leads" | "quotes" | "projects" | "website" | "insights" | "inbox" | "automations"
+    | "today"
+    | "leads"
+    | "quotes"
+    | "projects"
+    | "website"
+    | "insights"
+    | "inbox"
+    | "automations"
+    | "posts"
   >("today");
   const newQuote = useServerFn(createQuote);
   const [quotingLead, setQuotingLead] = useState<string | null>(null);
@@ -253,6 +263,17 @@ function AdminDashboardPage() {
                 >
                   Automations
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("posts")}
+                  className={`rounded-md px-4 py-2 text-sm font-semibold ${
+                    tab === "posts"
+                      ? "bg-gradient-bronze text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  Posts
+                </button>
               </div>
             </div>
 
@@ -354,6 +375,7 @@ function AdminDashboardPage() {
             {tab === "today" && (
               <div className="space-y-4">
                 <NeedsYouBanner onOpen={() => setTab("inbox")} />
+                <SiteEntriesReview />
                 <TodayPanel onOpenLeads={() => setTab("leads")} />
               </div>
             )}
@@ -367,6 +389,8 @@ function AdminDashboardPage() {
             {tab === "inbox" && <InboxPanel />}
 
             {tab === "automations" && <AutomationsPanel />}
+
+            {tab === "posts" && <PostsPanel />}
 
             {tab === "projects" && (
               <div className="space-y-6">

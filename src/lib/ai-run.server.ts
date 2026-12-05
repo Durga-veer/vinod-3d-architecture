@@ -13,7 +13,9 @@ export type AiFeature =
   | "diary_polish"
   | "site_assistant"
   | "inbound_reply"
-  | "progress_summary";
+  | "progress_summary"
+  | "voice_diary"
+  | "social_post";
 
 const TIMEOUT_MS = 25_000;
 
@@ -26,6 +28,8 @@ const LIMITS: Record<AiFeature, { perActor: number; windowMin: number }> = {
   // automation (actor "system:whatsapp" / "system:progress"): generous, but a runaway loop stops
   inbound_reply: { perActor: 300, windowMin: 60 },
   progress_summary: { perActor: 200, windowMin: 60 },
+  voice_diary: { perActor: 300, windowMin: 60 },
+  social_post: { perActor: 60, windowMin: 60 },
 };
 const SITE_ASSISTANT_GLOBAL_PER_HOUR = 400;
 
@@ -125,4 +129,33 @@ export async function visitorKey(ip: string | null) {
   return Array.from(new Uint8Array(digest).slice(0, 16), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
+}
+
+/**
+ * Voice note to text (Telugu, Hindi or English) on the Lovable gateway. Logged and
+ * rate-limited under `voice_diary`, like the diary write-up that follows it.
+ */
+export async function transcribe(bytes: ArrayBuffer, mime: string, actor: Actor): Promise<string> {
+  const limit = LIMITS.voice_diary;
+  if ((await countSince("voice_diary", limit.windowMin, actor)) >= limit.perActor)
+    throw new AiLimitError("rate");
+  try {
+    const { transcribeAudio } = await import("@lovable.dev/ai-gateway");
+    const res = await Promise.race([
+      transcribeAudio({
+        model: "google/gemini-3.5-transcribe",
+        file: new Blob([bytes], { type: mime }),
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Transcription timed out")), 60_000),
+      ),
+    ]);
+    const text = (typeof res === "string" ? res : res.text).trim();
+    await log("voice_diary", actor, true, bytes.byteLength, text.length);
+    return text;
+  } catch (e) {
+    await log("voice_diary", actor, false, bytes.byteLength, 0);
+    console.error("[ai] transcription failed:", e instanceof Error ? e.message : e);
+    throw new Error("Couldn't transcribe the voice note.");
+  }
 }
