@@ -129,6 +129,11 @@ export function AutomationsPanel() {
           <Status ok={!!data.connection.siteUrl} label="Quote links">
             {data.connection.siteUrl ?? "Website address not set"}
           </Status>
+          <Status ok={data.connection.ai} label="Free AI (Google)">
+            {data.connection.ai
+              ? "Connected. Chat replies, voice notes and post captions use Google's free AI."
+              : "Not connected: add the free Google key (see the guide). Until then chats go to you and notes are saved as typed."}
+          </Status>
           <Status ok label="Timed messages">
             {data.connection.scheduler
               ? "Run every 10 minutes by the outside scheduler, and whenever the website is opened."

@@ -15,10 +15,9 @@ export function PostsPanel() {
       <div className="glass rounded-xl p-5 shadow-rim">
         <h2 className="font-display text-2xl">Posts from your sites</h2>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Every diary entry with photos can become a post. Tap &quot;Write post&quot; for an English
-          and Telugu caption, hashtags and a Google update, then Share (on your phone it opens
-          Instagram, Facebook or WhatsApp with the photos) or Copy. Ask the client before posting
-          photos of their home.
+          Every diary entry with photos can become a post. Tap &quot;Write post&quot; for a caption,
+          hashtags and a Google update, then Share (on your phone it opens Instagram, Facebook or
+          WhatsApp with the photos) or Copy. Ask the client before posting photos of their home.
         </p>
       </div>
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -55,11 +54,10 @@ async function photoFiles(urls: string[]): Promise<File[]> {
 function PostCard({ entry }: { entry: Candidate }) {
   const draft = useServerFn(draftSocialPost);
   const [post, setPost] = useState<SocialDraft | null>(null);
-  const [lang, setLang] = useState<"en" | "te">("en");
   const [busy, setBusy] = useState<"write" | "share" | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  const caption = post ? (lang === "te" && post.captionTe ? post.captionTe : post.captionEn) : "";
+  const caption = post?.captionEn ?? "";
   const full = post ? shareText({ caption_en: caption, hashtags: post.hashtags }) : "";
 
   async function write() {
@@ -128,19 +126,6 @@ function PostCard({ entry }: { entry: Candidate }) {
 
       {post ? (
         <div className="mt-3 space-y-2 text-sm">
-          <div className="flex gap-2 text-xs">
-            {(["en", "te"] as const).map((l) => (
-              <button
-                key={l}
-                type="button"
-                onClick={() => setLang(l)}
-                disabled={l === "te" && !post.captionTe}
-                className={`rounded-md px-3 py-1 ${lang === l ? "bg-primary/15 text-primary" : "border border-border text-muted-foreground"}`}
-              >
-                {l === "en" ? "English" : "తెలుగు"}
-              </button>
-            ))}
-          </div>
           <p className="whitespace-pre-line rounded-md bg-muted/40 p-3">{caption}</p>
           {post.hashtags && <p className="text-xs text-primary">{post.hashtags}</p>}
           <div className="flex flex-wrap gap-2 text-xs">

@@ -186,19 +186,17 @@ describe("normalizePost", () => {
   it("removes phone numbers and prices and cleans hashtags", () => {
     const p = normalizePost({
       caption_en: "Slab done at our Kompally site! Call +91 98765 43210. Only ₹2,000 per sqft",
-      caption_te: "స్లాబ్ పూర్తయింది",
       hashtags: "#Hyderabad #Hyderabad #Construction nottag #స్లాబ్",
       google_post: "Slab completed.",
     });
     expect(p?.captionEn).not.toMatch(/98765|₹|2,000/);
     expect(p?.hashtags).toBe("#Hyderabad #Construction #స్లాబ్");
-    expect(p?.captionTe).toBe("స్లాబ్ పూర్తయింది");
   });
   it("returns null without an English caption", () => {
-    expect(normalizePost({ caption_te: "x" })).toBeNull();
+    expect(normalizePost({ hashtags: "#x" })).toBeNull();
   });
   it("builds share text", () => {
     expect(shareText({ caption_en: "Hello", hashtags: "#a #b" })).toBe("Hello\n\n#a #b");
-    expect(shareText({ caption_en: "Hello", hashtags: null }, "నమస్తే")).toBe("నమస్తే");
+    expect(shareText({ caption_en: "Hello", hashtags: null })).toBe("Hello");
   });
 });

@@ -187,7 +187,6 @@ export function staffAck(d: DiaryDraft | null, siteTitle: string | null, photos:
 
 export type SocialDraft = {
   captionEn: string;
-  captionTe: string | null;
   hashtags: string | null;
   googlePost: string | null;
 };
@@ -210,7 +209,6 @@ export function normalizePost(raw: unknown): SocialDraft | null {
   const tags = scrub(r["hashtags"], 500);
   return {
     captionEn,
-    captionTe: scrub(r["caption_te"], 2200),
     hashtags: tags
       ? Array.from(new Set(tags.split(/\s+/).filter((t) => /^#[\p{L}\p{M}\p{N}_]{2,}$/u.test(t))))
           .slice(0, 15)
@@ -221,9 +219,6 @@ export function normalizePost(raw: unknown): SocialDraft | null {
 }
 
 /** The text to copy or share: caption, blank line, hashtags. */
-export function shareText(
-  p: { caption_en: string; hashtags: string | null },
-  telugu?: string | null,
-) {
-  return [telugu || p.caption_en, p.hashtags].filter(Boolean).join("\n\n");
+export function shareText(p: { caption_en: string; hashtags: string | null }) {
+  return [p.caption_en, p.hashtags].filter(Boolean).join("\n\n");
 }

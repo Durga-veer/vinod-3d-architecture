@@ -132,7 +132,7 @@ export async function visitorKey(ip: string | null) {
 }
 
 /**
- * Voice note to text (Telugu, Hindi or English) on the Lovable gateway. Logged and
+ * Voice note to English text with Google Gemini (free tier). Logged and
  * rate-limited under `voice_diary`, like the diary write-up that follows it.
  */
 export async function transcribe(bytes: ArrayBuffer, mime: string, actor: Actor): Promise<string> {
@@ -140,17 +140,8 @@ export async function transcribe(bytes: ArrayBuffer, mime: string, actor: Actor)
   if ((await countSince("voice_diary", limit.windowMin, actor)) >= limit.perActor)
     throw new AiLimitError("rate");
   try {
-    const { transcribeAudio } = await import("@lovable.dev/ai-gateway");
-    const res = await Promise.race([
-      transcribeAudio({
-        model: "google/gemini-3.5-transcribe",
-        file: new Blob([bytes], { type: mime }),
-      }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Transcription timed out")), 60_000),
-      ),
-    ]);
-    const text = (typeof res === "string" ? res : res.text).trim();
+    const { transcribeAudio } = await import("@/lib/ai.server");
+    const text = await transcribeAudio(bytes, mime);
     await log("voice_diary", actor, true, bytes.byteLength, text.length);
     return text;
   } catch (e) {

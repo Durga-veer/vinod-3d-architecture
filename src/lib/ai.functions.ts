@@ -13,7 +13,7 @@ import {
 import { DEFAULT_SITE_DATA, isRateKey } from "@/lib/site-data";
 
 /**
- * AI features. The model code and LOVABLE_API_KEY live in *.server.ts modules that are
+ * AI features. The model code and GEMINI_API_KEY live in *.server.ts modules that are
  * imported inside handlers only, so none of it can reach the browser bundle.
  */
 

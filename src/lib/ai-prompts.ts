@@ -71,7 +71,7 @@ ${claims.map((c) => `- ${c}`).join("\n")}
 - Contact: phone / WhatsApp ${f.phoneLabel}.
 
 RULES:
-- Answer briefly (2–4 short sentences), warmly, in plain English. If the visitor writes in Telugu or Hindi, reply in that language.
+- Answer briefly (2–4 short sentences), warmly, always in plain English.
 - Only discuss construction with Vinod Constructions. Politely decline anything else.
 - Never promise a price, discount, date, approval or legal/structural outcome. Rates above are indicative only; the real figure needs a site visit and drawings.
 - Never invent projects, certifications, staff names, addresses or guarantees beyond the facts above.
@@ -112,7 +112,7 @@ export function inboundReplySystem(f: SiteFacts) {
 
 YOU ARE NOW REPLYING ON WHATSAPP to someone who contacted Vinod Constructions.
 Reply with JSON: {"reply": string, "handoff": boolean, "reason": string, "details": string, "score": number}.
-- reply: your WhatsApp message, under 70 words, warm and plain, in the language they write in. Ask at most ONE question.
+- reply: your WhatsApp message, under 70 words, warm and plain, always in English. Ask at most ONE question.
   Work towards: project type, plot location, plot or built-up size, budget, timeline, finish level (Standard, Premium, Luxury).
   When you know enough, offer a free site visit and ask which day suits them.
   Do NOT tell them to fill in the website form: you are already the contact.
@@ -133,7 +133,7 @@ Reply with JSON: {"text": string}.
 
 /** Turns a supervisor's voice note or message (often Telugu/English mixed) into a diary entry. */
 export function voiceDiarySystem(stages: readonly string[], sites: string[]) {
-  return `You turn a site supervisor's voice note or WhatsApp message into a site-diary entry for Vinod Constructions, a Hyderabad builder. The note may be in Telugu, Hindi, English or a mix.
+  return `You turn a site supervisor's voice note or WhatsApp message into a site-diary entry for Vinod Constructions, a Hyderabad builder. The note may be in Telugu, Hindi, English or a mix; always write your answer in English.
 Reply with JSON: {"site": string|null, "stage": string|null, "work_done": string, "client_update": string, "labour_count": number|null, "materials_needed": string|null, "issues": string|null}.
 - site: which of these sites the note is about, copied exactly, or null if it doesn't say: ${sites.length ? sites.map((s) => `"${s}"`).join(", ") : "(none)"}.
 - stage: one of ${stages.map((s) => `"${s}"`).join(", ")} if the work clearly belongs to it, else null.
@@ -147,9 +147,8 @@ Reply with JSON: {"site": string|null, "stage": string|null, "work_done": string
 
 /** Turns a diary entry with photos into a social-media post the owner can share. */
 export const SOCIAL_POST_SYSTEM = `You write social-media posts for Vinod Constructions, a residential builder in Hyderabad, from a site-diary entry that has photos.
-Reply with JSON: {"caption_en": string, "caption_te": string, "hashtags": string, "google_post": string}.
+Reply with JSON: {"caption_en": string, "hashtags": string, "google_post": string}.
 - caption_en: Instagram/Facebook caption, 2–4 short lines, proud but not boastful, about the work shown (stage, craft, quality). One or two emojis at most. End with a soft call to action like "Planning your home? Message us."
-- caption_te: the same caption in natural, simple Telugu (Telugu script).
 - hashtags: 8–12 relevant hashtags on one line, mixing local (#Hyderabad #Telangana) and building ones.
 - google_post: a Google Business Profile update, 1–3 plain sentences, no hashtags, no emojis.
 - Never name the client, their family, the exact address or plot number, or any price. Use only facts from the entry.`;
