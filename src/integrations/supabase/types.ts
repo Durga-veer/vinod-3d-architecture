@@ -25,6 +25,7 @@ export type Database = {
           output_chars: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           client_key?: string | null
           created_at?: string
@@ -55,6 +56,37 @@ export type Database = {
           },
         ]
       }
+      automation_settings: {
+        Row: {
+          automations: NonNullable<Json>
+          id: number
+          master_enabled: boolean
+          owner_phone: string | null
+          quiet_end: string
+          quiet_start: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          automations?: NonNullable<Json>
+          id?: number
+          master_enabled?: boolean
+          owner_phone?: string | null
+          quiet_end?: string
+          quiet_start?: string
+          updated_at?: string
+        }
+        Update: {
+          automations?: NonNullable<Json>
+          id?: number
+          master_enabled?: boolean
+          owner_phone?: string | null
+          quiet_end?: string
+          quiet_start?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       client_projects: {
         Row: {
           client_user_id: string | null
@@ -70,6 +102,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           client_user_id?: string | null
           contract_value?: number | null
@@ -115,35 +148,269 @@ export type Database = {
           },
         ]
       }
+      conversations: {
+        Row: {
+          ai_paused: boolean
+          channel: string
+          contact: string
+          contact_name: string | null
+          created_at: string
+          id: string
+          last_inbound_at: string | null
+          last_outbound_at: string | null
+          lead_id: string | null
+          needs_owner: boolean
+          project_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ai_paused?: boolean
+          channel?: string
+          contact: string
+          contact_name?: string | null
+          created_at?: string
+          id?: string
+          last_inbound_at?: string | null
+          last_outbound_at?: string | null
+          lead_id?: string | null
+          needs_owner?: boolean
+          project_id?: string | null
+        }
+        Update: {
+          ai_paused?: boolean
+          channel?: string
+          contact?: string
+          contact_name?: string | null
+          created_at?: string
+          id?: string
+          last_inbound_at?: string | null
+          last_outbound_at?: string | null
+          lead_id?: string | null
+          needs_owner?: boolean
+          project_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "enquiry_leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversations_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "client_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       enquiry_leads: {
         Row: {
           created_at: string
           details: string | null
+          email: string | null
           id: string
+          last_contact_at: string | null
           name: string
+          opted_out: boolean
           phone: string
           project_type: string
+          score: number | null
+          source: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           details?: string | null
+          email?: string | null
           id?: string
+          last_contact_at?: string | null
           name: string
+          opted_out?: boolean
           phone: string
           project_type: string
+          score?: number | null
+          source?: string
           status?: string
         }
         Update: {
           created_at?: string
           details?: string | null
+          email?: string | null
           id?: string
+          last_contact_at?: string | null
           name?: string
+          opted_out?: boolean
           phone?: string
           project_type?: string
+          score?: number | null
+          source?: string
           status?: string
         }
         Relationships: []
+      }
+      inbound_messages: {
+        Row: {
+          body: string | null
+          conversation_id: string
+          id: string
+          kind: string
+          media_path: string | null
+          provider_id: string | null
+          received_at: string
+          transcript: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          conversation_id: string
+          id?: string
+          kind?: string
+          media_path?: string | null
+          provider_id?: string | null
+          received_at?: string
+          transcript?: string | null
+        }
+        Update: {
+          body?: string | null
+          conversation_id?: string
+          id?: string
+          kind?: string
+          media_path?: string | null
+          provider_id?: string | null
+          received_at?: string
+          transcript?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inbound_messages_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      outbound_messages: {
+        Row: {
+          attempts: number
+          automation: string
+          body: string | null
+          channel: string
+          conversation_id: string | null
+          created_at: string
+          dedupe_key: string | null
+          error: string | null
+          id: string
+          lang: string | null
+          lead_id: string | null
+          media_url: string | null
+          params: NonNullable<Json>
+          payment_id: string | null
+          project_id: string | null
+          provider_id: string | null
+          quote_id: string | null
+          scheduled_for: string
+          sent_at: string | null
+          status: string
+          template: string | null
+          to_email: string | null
+          to_name: string | null
+          to_phone: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          automation: string
+          body?: string | null
+          channel?: string
+          conversation_id?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          error?: string | null
+          id?: string
+          lang?: string | null
+          lead_id?: string | null
+          media_url?: string | null
+          params?: NonNullable<Json>
+          payment_id?: string | null
+          project_id?: string | null
+          provider_id?: string | null
+          quote_id?: string | null
+          scheduled_for?: string
+          sent_at?: string | null
+          status?: string
+          template?: string | null
+          to_email?: string | null
+          to_name?: string | null
+          to_phone?: string | null
+        }
+        Update: {
+          attempts?: number
+          automation?: string
+          body?: string | null
+          channel?: string
+          conversation_id?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          error?: string | null
+          id?: string
+          lang?: string | null
+          lead_id?: string | null
+          media_url?: string | null
+          params?: NonNullable<Json>
+          payment_id?: string | null
+          project_id?: string | null
+          provider_id?: string | null
+          quote_id?: string | null
+          scheduled_for?: string
+          sent_at?: string | null
+          status?: string
+          template?: string | null
+          to_email?: string | null
+          to_name?: string | null
+          to_phone?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outbound_messages_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outbound_messages_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "enquiry_leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outbound_messages_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "project_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outbound_messages_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "client_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outbound_messages_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       portfolio_projects: {
         Row: {
@@ -160,6 +427,7 @@ export type Database = {
           updated_at: string
           value_label: string
         }
+        ComputedFields: never
         Insert: {
           category: string
           created_at?: string
@@ -199,6 +467,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -226,6 +495,7 @@ export type Database = {
           project_id: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           created_at?: string
@@ -263,6 +533,7 @@ export type Database = {
           stage: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           completed_on?: string | null
           id?: string
@@ -306,6 +577,7 @@ export type Database = {
           sort_order: number
           stage: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -350,6 +622,7 @@ export type Database = {
           update_id: string | null
           visible_to_client: boolean
         }
+        ComputedFields: never
         Insert: {
           caption?: string | null
           created_at?: string
@@ -395,6 +668,7 @@ export type Database = {
           stage: string | null
           visible_to_client: boolean
         }
+        ComputedFields: never
         Insert: {
           author_id?: string | null
           body: string
@@ -440,6 +714,7 @@ export type Database = {
           sort_order: number
           unit: string
         }
+        ComputedFields: never
         Insert: {
           description: string
           id?: string
@@ -461,6 +736,48 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "quote_items_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      quote_links: {
+        Row: {
+          accepted_at: string | null
+          created_at: string
+          expires_at: string | null
+          id: string
+          preliminary: boolean
+          quote_id: string
+          token: string
+          viewed_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          preliminary?: boolean
+          quote_id: string
+          token: string
+          viewed_at?: string | null
+        }
+        Update: {
+          accepted_at?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          preliminary?: boolean
+          quote_id?: string
+          token?: string
+          viewed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quote_links_quote_id_fkey"
             columns: ["quote_id"]
             isOneToOne: false
             referencedRelation: "quotes"
@@ -490,6 +807,7 @@ export type Database = {
           updated_at: string
           valid_until: string | null
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           built_up_area?: number | null
@@ -558,6 +876,7 @@ export type Database = {
           rate_lo: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           base_months: number
           months_per_1000: number
@@ -589,6 +908,7 @@ export type Database = {
           utm_medium: string | null
           utm_source: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device: string
@@ -617,6 +937,7 @@ export type Database = {
       }
       site_settings: {
         Row: {
+          google_review_url: string | null
           id: number
           phone: string
           phone_label: string
@@ -624,7 +945,9 @@ export type Database = {
           show_warranty_badge: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
+          google_review_url?: string | null
           id?: number
           phone: string
           phone_label: string
@@ -633,6 +956,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          google_review_url?: string | null
           id?: number
           phone?: string
           phone_label?: string
@@ -649,6 +973,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string

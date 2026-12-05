@@ -30,3 +30,4 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - Portfolio photos live in a private `portfolio` bucket (workspace blocks public buckets); show them via signed URLs (`signPortfolioUrls`), never public URLs.
+- Automation messages and quote links are server-written with admin-only reads; only settings and conversations allow admin updates, so public clients cannot mutate delivery or acceptance records.

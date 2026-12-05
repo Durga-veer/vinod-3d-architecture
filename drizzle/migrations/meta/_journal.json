@@ -99,6 +99,13 @@
       "when": 1796072239843,
       "tag": "0013_harden_has_role_and_rate_cards_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796458211150,
+      "tag": "0014_phase1_whatsapp_automation_schema",
+      "breakpoints": true
     }
   ]
 }
