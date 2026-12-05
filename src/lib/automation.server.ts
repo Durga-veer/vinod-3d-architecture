@@ -171,6 +171,8 @@ async function progressSummary(projectId: string) {
  */
 export async function flush(limit = 30) {
   const settings = await loadSettings();
+  await recoverStuck();
+  const optOuts = new Map<string, boolean>();
   const { data: due } = await db
     .from("outbound_messages")
     .select("*")
@@ -182,15 +184,22 @@ export async function flush(limit = 30) {
   for (const row of due ?? []) {
     const { data: claimed } = await db
       .from("outbound_messages")
-      .update({ status: "sending", attempts: row.attempts + 1 })
+      // scheduled_for records the claim time, so a send cut off midway can be found and retried
+      .update({
+        status: "sending",
+        attempts: row.attempts + 1,
+        scheduled_for: new Date().toISOString(),
+      })
       .eq("id", row.id)
       .eq("status", "queued")
       .select("id")
       .maybeSingle();
     if (!claimed) continue;
 
-    const finish = (patch: OutboxUpdate) =>
-      db.from("outbound_messages").update(patch).eq("id", row.id);
+    const finish = async (patch: OutboxUpdate) => {
+      const { error } = await db.from("outbound_messages").update(patch).eq("id", row.id);
+      if (error) console.error("[automation] outbox update failed:", error.message);
+    };
 
     if (!settings.master_enabled && row.automation !== "manual_reply") {
       await finish({ status: "skipped", error: "Automations are switched off" });
@@ -209,6 +218,21 @@ export async function flush(limit = 30) {
     }
     if (!row.to_phone) {
       await finish({ status: "failed", error: "No phone number" });
+      continue;
+    }
+    // STOP covers every message to that number (payments, progress, quotes), not just leads.
+    // The owner's own replies and site-diary acknowledgements still go through.
+    if (!["manual_reply", "site_diary", "opt_out"].includes(row.automation)) {
+      const key = row.to_phone.replace(/\D/g, "").slice(-10);
+      if (!optOuts.has(key)) optOuts.set(key, await phoneOptedOut(row.to_phone));
+      if (optOuts.get(key)) {
+        await finish({ status: "skipped", error: "Contact sent STOP" });
+        continue;
+      }
+    }
+    const stale = await noLongerApplies(row);
+    if (stale) {
+      await finish({ status: "skipped", error: stale });
       continue;
     }
 
@@ -255,6 +279,87 @@ export async function flush(limit = 30) {
   return sent;
 }
 
+/** Messages left in "sending" (a run cut off midway) go back in the queue after 10 minutes. */
+async function recoverStuck() {
+  const cutoff = new Date(Date.now() - 10 * 60_000).toISOString();
+  const { data: stuck } = await db
+    .from("outbound_messages")
+    .select("id, attempts")
+    .eq("status", "sending")
+    .lt("scheduled_for", cutoff)
+    .limit(50);
+  for (const r of stuck ?? []) {
+    const retry = r.attempts < MAX_ATTEMPTS;
+    await db
+      .from("outbound_messages")
+      .update(
+        retry
+          ? { status: "queued", scheduled_for: new Date().toISOString() }
+          : { status: "failed", error: "Sending was interrupted" },
+      )
+      .eq("id", r.id)
+      .eq("status", "sending");
+  }
+}
+
+/** Has this number replied STOP (and not START since)? Read from their WhatsApp history. */
+async function phoneOptedOut(phone: string): Promise<boolean> {
+  const tail = phone.replace(/\D/g, "").slice(-10);
+  if (tail.length < 10) return false;
+  const { data: convs } = await db
+    .from("conversations")
+    .select("id")
+    .eq("channel", "whatsapp")
+    .like("contact", `%${tail}`)
+    .limit(3);
+  const ids = (convs ?? []).map((c) => c.id);
+  if (ids.length === 0) return false;
+  const { data: msgs } = await db
+    .from("inbound_messages")
+    .select("body")
+    .in("conversation_id", ids)
+    .eq("kind", "text")
+    .order("received_at", { ascending: false })
+    .limit(40);
+  for (const m of msgs ?? []) {
+    const t = (m.body ?? "").trim();
+    if (t.toUpperCase() === "START") return false;
+    if (isOptOut(t)) return true;
+  }
+  return false;
+}
+
+/** A reminder queued for the morning may be out of date by then: paid, accepted, closed. */
+async function noLongerApplies(row: {
+  automation: string;
+  payment_id: string | null;
+  quote_id: string | null;
+  lead_id: string | null;
+}): Promise<string | null> {
+  if (row.automation === "payment_reminders" && row.payment_id) {
+    const { data } = await db
+      .from("project_payments")
+      .select("paid_on")
+      .eq("id", row.payment_id)
+      .maybeSingle();
+    if (!data || data.paid_on) return "Already paid";
+  }
+  if (row.automation === "quote_chase" && row.quote_id) {
+    const { data } = await db.from("quotes").select("status").eq("id", row.quote_id).maybeSingle();
+    if (!data || data.status !== "sent") return "Quote already decided";
+  }
+  if (row.automation === "lead_followup" && row.lead_id) {
+    const { data } = await db
+      .from("enquiry_leads")
+      .select("status")
+      .eq("id", row.lead_id)
+      .maybeSingle();
+    if (!data || (data.status !== "new" && data.status !== "contacted"))
+      return "Lead already moved on";
+  }
+  return null;
+}
+
 // ---------- the scheduled run ----------
 
 async function plannerInput(now: Date, settings: AutomationSettings): Promise<PlannerInput> {
@@ -266,7 +371,7 @@ async function plannerInput(now: Date, settings: AutomationSettings): Promise<Pl
   const [leads, quotes, projects, site, needsYou, viewed] = await Promise.all([
     db
       .from("enquiry_leads")
-      .select("id, name, phone, project_type, status, created_at, opted_out, score")
+      .select("id, name, phone, project_type, status, created_at, opted_out, score, source")
       .gte("created_at", back(12))
       .limit(500),
     db
@@ -538,8 +643,6 @@ export async function readPublicQuote(token: string) {
     db.from("site_settings").select("phone, phone_label").eq("id", 1).maybeSingle(),
   ]);
   if (!q) return null;
-  if (!link.viewed_at && !expired)
-    await db.from("quote_links").update({ viewed_at: new Date().toISOString() }).eq("id", link.id);
   return {
     quote: { ...q, quote_items: [...q.quote_items].sort((a, b) => a.sort_order - b.sort_order) },
     preliminary: link.preliminary,
@@ -549,6 +652,18 @@ export async function readPublicQuote(token: string) {
     businessPhone: s?.phone ?? DEFAULT_SITE_DATA.phone,
     businessPhoneLabel: s?.phone_label ?? DEFAULT_SITE_DATA.phoneLabel,
   };
+}
+
+/**
+ * Called by the quote page's script once it is open in a browser. Link previews (WhatsApp
+ * fetching the page to show a card) don't run scripts, so they don't count as a view.
+ */
+export async function markQuoteViewed(token: string) {
+  await db
+    .from("quote_links")
+    .update({ viewed_at: new Date().toISOString() })
+    .eq("token", token)
+    .is("viewed_at", null);
 }
 
 /** The client pressed Accept on the public page. */
@@ -692,6 +807,36 @@ async function loadFacts(): Promise<SiteFacts> {
 }
 
 /** Find the enquiry for a WhatsApp number (last 10 digits), or create one. */
+/** The project of a client with this number (their account phone or their quote phone). */
+async function projectFor(phoneDigits: string): Promise<string | null> {
+  const last10 = phoneDigits.slice(-10);
+  if (last10.length < 10) return null;
+  const { data: projects } = await db
+    .from("client_projects")
+    .select("id, client_user_id, quote_id, stage, created_at")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  const rows = projects ?? [];
+  if (rows.length === 0) return null;
+  const userIds = [...new Set(rows.flatMap((p) => (p.client_user_id ? [p.client_user_id] : [])))];
+  const quoteIds = [...new Set(rows.flatMap((p) => (p.quote_id ? [p.quote_id] : [])))];
+  const [profiles, quotes] = await Promise.all([
+    userIds.length
+      ? db.from("profiles").select("id, phone").in("id", userIds)
+      : Promise.resolve({ data: [] as { id: string; phone: string | null }[] }),
+    quoteIds.length
+      ? db.from("quotes").select("id, client_phone").in("id", quoteIds)
+      : Promise.resolve({ data: [] as { id: string; client_phone: string }[] }),
+  ]);
+  const same = (phone: string | null | undefined) => !!phone && waNumber(phone).endsWith(last10);
+  const users = new Set((profiles.data ?? []).filter((x) => same(x.phone)).map((x) => x.id));
+  const qs = new Set((quotes.data ?? []).filter((x) => same(x.client_phone)).map((x) => x.id));
+  const hit = rows.find(
+    (p) => (p.client_user_id && users.has(p.client_user_id)) || (p.quote_id && qs.has(p.quote_id)),
+  );
+  return hit?.id ?? null;
+}
+
 async function leadFor(phoneDigits: string, name: string | null, text: string | null) {
   const last10 = phoneDigits.slice(-10);
   const { data: recent } = await db
@@ -790,9 +935,11 @@ export async function handleInbound(messages: InboundMessage[]) {
       continue;
     }
 
+    // an existing client writing in is not a new enquiry: link the chat to their project
+    const projectId = conv.project_id ?? (conv.lead_id ? null : await projectFor(contact));
     const lead = conv.lead_id
       ? { id: conv.lead_id, opted_out: false }
-      : conv.project_id
+      : projectId
         ? null
         : await leadFor(contact, m.name, m.text);
     await db
@@ -800,6 +947,7 @@ export async function handleInbound(messages: InboundMessage[]) {
       .update({
         last_inbound_at: m.timestamp.toISOString(),
         ...(lead && !conv.lead_id ? { lead_id: lead.id } : {}),
+        ...(projectId && !conv.project_id ? { project_id: projectId } : {}),
       })
       .eq("id", conv.id);
     if (lead)
@@ -808,10 +956,16 @@ export async function handleInbound(messages: InboundMessage[]) {
         .update({ last_contact_at: new Date().toISOString() })
         .eq("id", lead.id);
 
-    // opt-out
+    const who = m.name || `+${contact}`;
+    const handToOwner = async () => {
+      await db.from("conversations").update({ needs_owner: true }).eq("id", conv.id);
+      await alertOwner(who, body ?? "(message)", `${conv.id}:${m.id}`);
+    };
+
+    // STOP / START. Opt-out is read from this history when sending, so it covers every
+    // automatic message to the number; the owner's own "AI off" switch is left alone.
     if (m.text && isOptOut(m.text)) {
       if (lead) await db.from("enquiry_leads").update({ opted_out: true }).eq("id", lead.id);
-      await db.from("conversations").update({ ai_paused: true }).eq("id", conv.id);
       await enqueueText({
         automation: "opt_out",
         dedupeKey: `optout:${m.id}`,
@@ -823,20 +977,21 @@ export async function handleInbound(messages: InboundMessage[]) {
       });
       continue;
     }
-    if (m.text?.trim().toUpperCase() === "START" && lead) {
+    const isStart = m.text?.trim().toUpperCase() === "START";
+    if (isStart && lead)
       await db.from("enquiry_leads").update({ opted_out: false }).eq("id", lead.id);
-      await db.from("conversations").update({ ai_paused: false }).eq("id", conv.id);
+    if (!isStart && (await phoneOptedOut(contact))) {
+      await handToOwner(); // they said STOP earlier but wrote again: a person should answer
+      continue;
     }
 
+    // clients of a running project, a paused AI, or the AI switched off: a person answers
     const aiOn = isEnabled(settings, "ai_receptionist") && !conv.ai_paused && !conv.needs_owner;
-    const who = m.name || `+${contact}`;
-    if (!aiOn) {
-      if (conv.needs_owner || conv.ai_paused)
-        await alertOwner(who, body ?? "(message)", `${conv.id}:${m.id}`);
+    if (!aiOn || projectId) {
+      await handToOwner();
       continue;
     }
     if (!m.text || m.kind !== "text" || needsOwner(m.text)) {
-      await db.from("conversations").update({ needs_owner: true }).eq("id", conv.id);
       await enqueueText({
         automation: "ai_receptionist",
         dedupeKey: `reply:${m.id}`,
@@ -846,7 +1001,7 @@ export async function handleInbound(messages: InboundMessage[]) {
         conversationId: conv.id,
         leadId: lead?.id ?? null,
       });
-      await alertOwner(who, body ?? "(message)", `${conv.id}:${m.id}`);
+      await handToOwner();
       continue;
     }
 
@@ -921,7 +1076,7 @@ export async function handleInbound(messages: InboundMessage[]) {
       );
     }
   }
-  await flush(20);
+  await flush(10);
 }
 
 // ---------- owner replies from the inbox ----------

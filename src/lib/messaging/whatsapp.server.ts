@@ -59,13 +59,19 @@ export async function downloadMedia(
 ): Promise<{ bytes: ArrayBuffer; mime: string } | null> {
   if (!whatsappConfigured()) return null;
   const auth = { Authorization: `Bearer ${env("WHATSAPP_TOKEN")}` };
-  const meta = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${mediaId}`, {
-    headers: auth,
-  });
-  if (!meta.ok) return null;
-  const info = (await meta.json()) as { url?: string; mime_type?: string };
-  if (!info.url) return null;
-  const file = await fetch(info.url, { headers: auth });
-  if (!file.ok) return null;
-  return { bytes: await file.arrayBuffer(), mime: info.mime_type ?? "application/octet-stream" };
+  try {
+    const meta = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${mediaId}`, {
+      headers: auth,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!meta.ok) return null;
+    const info = (await meta.json()) as { url?: string; mime_type?: string };
+    if (!info.url) return null;
+    const file = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(20_000) });
+    if (!file.ok) return null;
+    return { bytes: await file.arrayBuffer(), mime: info.mime_type ?? "application/octet-stream" };
+  } catch (e) {
+    console.error("[whatsapp] media download failed:", e instanceof Error ? e.message : e);
+    return null;
+  }
 }

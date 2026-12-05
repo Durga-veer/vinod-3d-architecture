@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QuoteDocument } from "@/components/admin/QuoteDocument";
-import { acceptQuoteOnline, getPublicQuote } from "@/lib/public-quote.functions";
+import { acceptQuoteOnline, getPublicQuote, markQuoteOpened } from "@/lib/public-quote.functions";
 import { waLink } from "@/lib/whatsapp";
 
 /** The quotation a client opens from WhatsApp: view, save as PDF, and accept. */
@@ -30,6 +30,13 @@ function PublicQuotePage() {
   const accept = useServerFn(acceptQuoteOnline);
   const [state, setState] = useState<"idle" | "confirm" | "busy" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
+  const markOpened = useServerFn(markQuoteOpened);
+  const found = !!q;
+
+  // counts as "viewed" only when a person opens it (not a link preview)
+  useEffect(() => {
+    if (found) markOpened({ data: { token } }).catch(() => undefined);
+  }, [found, token, markOpened]);
 
   if (!q) {
     return (

@@ -13,6 +13,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
+import { HEARTBEAT_STORAGE_KEY, heartbeatDue } from "@/lib/heartbeat";
+import { automationHeartbeat } from "@/lib/heartbeat.functions";
 
 function NotFoundComponent() {
   return (
@@ -137,6 +139,26 @@ function RootComponent() {
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient, router]);
+
+  // Automations heartbeat: runs due reminders without any scheduler (see lib/heartbeat.ts).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      let last: string | null = null;
+      try {
+        last = window.localStorage.getItem(HEARTBEAT_STORAGE_KEY);
+      } catch {
+        // storage blocked: the server-side throttle still applies
+      }
+      if (!heartbeatDue(last, Date.now())) return;
+      try {
+        window.localStorage.setItem(HEARTBEAT_STORAGE_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+      automationHeartbeat().catch(() => undefined);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

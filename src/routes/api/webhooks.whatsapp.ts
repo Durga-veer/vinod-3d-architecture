@@ -35,14 +35,22 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
           return new Response("Bad JSON", { status: 400 });
         }
         const { messages, statuses } = parseWebhook(body);
-        try {
-          const { applyStatuses, handleInbound } = await import("@/lib/automation.server");
-          if (statuses.length) await applyStatuses(statuses);
-          if (messages.length) await handleInbound(messages);
-        } catch (e) {
-          // acknowledge anyway: a 500 makes Meta re-send, and inbound rows dedupe by id
-          console.error("[whatsapp] webhook failed:", e instanceof Error ? e.message : e);
-        }
+        const work = (async () => {
+          try {
+            const { applyStatuses, handleInbound } = await import("@/lib/automation.server");
+            if (statuses.length) await applyStatuses(statuses);
+            if (messages.length) await handleInbound(messages);
+          } catch (e) {
+            // acknowledge anyway: a 500 makes Meta re-send, and inbound rows dedupe by id
+            console.error("[whatsapp] webhook failed:", e instanceof Error ? e.message : e);
+          }
+        })();
+        // On the live host (Cloudflare) answer Meta at once and finish the AI reply,
+        // transcription and sending in the background; elsewhere, finish first.
+        const waitUntil = (request as Request & { waitUntil?: (p: Promise<unknown>) => void })
+          .waitUntil;
+        if (typeof waitUntil === "function") waitUntil(work);
+        else await work;
         return new Response("OK", { status: 200 });
       },
     },

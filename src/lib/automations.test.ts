@@ -105,6 +105,10 @@ describe("leads", () => {
     expect(m.params).toEqual(["Ravi", "villa"]);
     expect(m.dedupeKey).toBe("lead_welcome:L1");
   });
+  it("sends no welcome to WhatsApp chats or to leads that already got an estimate", () => {
+    expect(keys(input({ leads: [lead({ source: "whatsapp" })] }))).not.toContain("lead_welcome:L1");
+    expect(keys(input({ leads: [lead({ status: "quoted" })] }))).not.toContain("lead_welcome:L1");
+  });
   it("never messages a lead who opted out", () => {
     expect(keys(input({ leads: [lead({ opted_out: true, created_at: daysAgo(3) })] }))).toEqual([]);
   });
@@ -137,6 +141,10 @@ describe("quotes", () => {
     lead_id: null,
     link: { token: "tok", viewed_at: null, preliminary: false },
     ...o,
+  });
+  it("never asks a client to accept a preliminary estimate", () => {
+    const q = quote({ link: { token: "t", viewed_at: null, preliminary: true } });
+    expect(keys(input({ quotes: [q] }))).toEqual([]);
   });
   it("reminds about an unopened quote after 3 days with its link", () => {
     const m = planAutomations(input({ quotes: [quote()] })).messages[0]!;
@@ -189,6 +197,9 @@ describe("payments", () => {
     expect(keys(input({ payments: [pay({ due_date: dayIso(-30) })] }))).toEqual([
       "payment_late:P1:7",
     ]);
+  });
+  it("stops overdue reminders after 30 days so old dues never cause a burst", () => {
+    expect(keys(input({ payments: [pay({ due_date: dayIso(-31) })] }))).toEqual([]);
   });
   it("formats the amount in rupees", () => {
     const m = planAutomations(input({ payments: [pay()] })).messages[0]!;

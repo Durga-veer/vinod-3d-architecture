@@ -124,6 +124,8 @@ export function isEnabled(s: AutomationSettings, key: AutomationKey) {
 // ---------- time (India has no daylight saving: a fixed +05:30) ----------
 const IST_MS = 330 * 60_000;
 const DAY = 86_400_000;
+/** Overdue reminders stop after this, so switching automations on never sends a burst for old dues. */
+export const MAX_OVERDUE_DAYS = 30;
 const istParts = (d: Date) => {
   const t = new Date(d.getTime() + IST_MS);
   return {
@@ -187,6 +189,8 @@ export type PlannerInput = {
     status: string;
     created_at: string;
     opted_out: boolean;
+    /** Where the enquiry came from (form, estimator, whatsapp, …). */
+    source?: string;
     /** They have written back to us on WhatsApp. */
     replied: boolean;
   }[];
@@ -279,7 +283,8 @@ export function planAutomations(input: PlannerInput): Plan {
     const age = istDaysSince(l.created_at, now);
     const name = firstName(l.name);
     const type = l.project_type.toLowerCase();
-    if (on("lead_welcome") && age <= 2) {
+    // a WhatsApp chat is already a conversation, and an estimator lead got its estimate instead
+    if (on("lead_welcome") && age <= 2 && l.status === "new" && l.source !== "whatsapp") {
       out.push({
         automation: "lead_welcome",
         dedupeKey: `lead_welcome:${l.id}`,
@@ -324,7 +329,8 @@ export function planAutomations(input: PlannerInput): Plan {
       if (on("quote_chase")) expireQuoteIds.push(q.id);
       continue;
     }
-    if (!on("quote_chase") || !q.link || !q.client_phone) continue;
+    // a preliminary estimate can't be accepted online, so it gets no "please accept" reminders
+    if (!on("quote_chase") || !q.link || q.link.preliminary || !q.client_phone) continue;
     if (q.lead_id && optedOutLeads.has(q.lead_id)) continue;
     const url = quoteUrl(siteUrl, q.link.token);
     const name = firstName(q.client_name);
@@ -396,6 +402,7 @@ export function planAutomations(input: PlannerInput): Plan {
       fmtDay(p.due_date),
       portalUrl(siteUrl),
     ];
+    if (daysLeft < -MAX_OVERDUE_DAYS) continue; // old arrears: the owner handles these by phone
     if (daysLeft < 0) {
       const step = latestStep(
         [

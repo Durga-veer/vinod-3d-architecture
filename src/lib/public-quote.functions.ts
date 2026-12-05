@@ -45,6 +45,18 @@ export const getPublicQuote = createServerFn({ method: "GET" })
 
 export type PublicQuote = NonNullable<Awaited<ReturnType<typeof getPublicQuote>>>;
 
+export const markQuoteOpened = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => tokenSchema.parse(input))
+  .handler(async ({ data }) => {
+    try {
+      const { markQuoteViewed } = await import("@/lib/automation.server");
+      await markQuoteViewed(data.token);
+    } catch {
+      // a missed "viewed" mark must never break the page
+    }
+    return { ok: true };
+  });
+
 export const acceptQuoteOnline = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => tokenSchema.parse(input))
   .handler(async ({ data }) => {

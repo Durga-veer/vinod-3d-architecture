@@ -129,10 +129,10 @@ export function AutomationsPanel() {
           <Status ok={!!data.connection.siteUrl} label="Quote links">
             {data.connection.siteUrl ?? "Website address not set"}
           </Status>
-          <Status ok={data.connection.scheduler} label="Every-10-minute job">
+          <Status ok label="Timed messages">
             {data.connection.scheduler
-              ? "Scheduler key set. Reminders and follow-ups run by themselves."
-              : "Not set up: timed messages only go out when you press Run now."}
+              ? "Run every 10 minutes by the outside scheduler, and whenever the website is opened."
+              : "Run by themselves whenever anyone opens the website (at most every 10 minutes). Nothing to set up."}
           </Status>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">

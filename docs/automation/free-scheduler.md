@@ -1,4 +1,6 @@
-# Run the automations every 10 minutes (free, no Lovable credits)
+# Optional: exact 10-minute timing with a free scheduler
+
+**You don't need this.** Timed messages already run by themselves: whenever anyone opens the website (a visitor, or you opening admin), the site checks what is due, at most every 10 minutes. This guide is only for exact timing even when nobody opens the site, for example the 8 AM summary arriving at 8 AM sharp on a quiet day.
 
 Timed messages are lead follow-ups, quote reminders, payment reminders, weekly progress, the 8 AM summary and after-handover messages. They are sent by a job at `/api/cron/tick`. Something has to call that address every 10 minutes. These steps use **cron-job.org**, which is free.
 
@@ -25,7 +27,7 @@ In your Lovable project, open the **Cloud → Secrets** screen and add a secret:
 
 1. Sign up at cron-job.org (free) and choose **Create cronjob**.
 2. **Title:** Vinod automations.
-3. **URL:** your published site address followed by `/api/cron/tick`, for example `https://vinodconstructions.lovable.app/api/cron/tick`.
+3. **URL:** the address you open your website with, followed by `/api/cron/tick`, for example `https://<your-site>/api/cron/tick`. The Automations tab shows this address on its "Quote links" card.
 4. **Schedule:** every 10 minutes.
 5. Open the **Advanced** section:
    - **Request method:** `POST`
