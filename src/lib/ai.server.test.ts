@@ -38,44 +38,59 @@ describe("free Google AI calls", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses the quick latest Flash-Lite model first", async () => {
-    const calls = mockGoogle({ "gemini-flash-lite-latest": [answer("About 10 months.")] });
+  it("uses the quick 3.5 Flash-Lite model first", async () => {
+    const calls = mockGoogle({ "gemini-3.5-flash-lite": [answer("About 10 months.")] });
     expect(await ask()).toBe("About 10 months.");
-    expect(calls.map((c) => c.model)).toEqual(["gemini-flash-lite-latest"]);
+    expect(calls.map((c) => c.model)).toEqual(["gemini-3.5-flash-lite"]);
   });
 
   it("moves to the next model when Google has retired one or its free quota is used", async () => {
     const calls = mockGoogle({
-      "gemini-flash-lite-latest": [failure(404, "no longer available")],
-      "gemini-flash-latest": [failure(429, "quota exceeded")],
-      "gemini-2.5-flash-lite": [failure(503, "The model is overloaded")],
-      "gemini-2.5-flash": [answer("About 10 months.")],
+      "gemini-3.5-flash-lite": [failure(404, "no longer available")],
+      "gemini-flash-lite-latest": [failure(429, "quota exceeded")],
+      "gemini-3.5-flash": [failure(503, "The model is overloaded")],
+      "gemini-flash-latest": [answer("About 10 months.")],
     });
     expect(await ask()).toBe("About 10 months.");
     expect(calls.map((c) => c.model)).toEqual([
+      "gemini-3.5-flash-lite",
       "gemini-flash-lite-latest",
+      "gemini-3.5-flash",
       "gemini-flash-latest",
-      "gemini-2.5-flash-lite",
-      "gemini-2.5-flash",
     ]);
   });
 
-  it("retries without the thinking setting when a model refuses it", async () => {
+  it("tries the newer quick-reply settings when a model refuses one", async () => {
     const calls = mockGoogle({
-      "gemini-flash-lite-latest": [
-        failure(400, "Thinking budget 0 is not supported for this model"),
+      "gemini-3.5-flash-lite": [
+        failure(400, "Request contains an invalid argument."),
+        failure(400, "Request contains an invalid argument."),
         answer("About 10 months."),
       ],
     });
     expect(await ask()).toBe("About 10 months.");
-    const retry = calls[1]!.body["generationConfig"] as Record<string, unknown>;
-    expect(retry["thinkingConfig"]).toBeUndefined();
-    expect(retry["maxOutputTokens"]).toBe(1024 + 2048);
+    const tried = calls.map((c) => c.body["generationConfig"] as Record<string, unknown>);
+    expect(tried[0]!["thinkingConfig"]).toEqual({ thinkingBudget: 0 });
+    expect(tried[1]!["thinkingConfig"]).toEqual({ thinkingLevel: "minimal" });
+    expect(tried[2]!["thinkingConfig"]).toBeUndefined();
+    expect(tried[2]!["maxOutputTokens"]).toBe(1024 + 2048);
+  });
+
+  it("moves past a model closed to new users", async () => {
+    const calls = mockGoogle({
+      "gemini-3.5-flash-lite": [failure(400, "This model is no longer available to new users.")],
+      "gemini-flash-lite-latest": [answer("About 10 months.")],
+    });
+    expect(await ask()).toBe("About 10 months.");
+    expect(calls.map((c) => c.model)).toEqual([
+      "gemini-3.5-flash-lite",
+      "gemini-flash-lite-latest",
+    ]);
   });
 
   it("stops at once on a wrong key and says why", async () => {
     const calls = mockGoogle({
-      "gemini-flash-lite-latest": [failure(400, "API key not valid. Please pass a valid API key.")],
+      "gemini-3.5-flash-lite": [failure(400, "API key not valid. Please pass a valid API key.")],
     });
     await expect(ask()).rejects.toThrow(/API key not valid/);
     expect(calls).toHaveLength(1);
@@ -83,10 +98,10 @@ describe("free Google AI calls", () => {
 
   it("says the free limit is reached when every model is out of quota", async () => {
     mockGoogle({
+      "gemini-3.5-flash-lite": [failure(429, "quota exceeded")],
       "gemini-flash-lite-latest": [failure(429, "quota exceeded")],
+      "gemini-3.5-flash": [failure(429, "quota exceeded")],
       "gemini-flash-latest": [failure(429, "quota exceeded")],
-      "gemini-2.5-flash-lite": [failure(429, "quota exceeded")],
-      "gemini-2.5-flash": [failure(429, "quota exceeded")],
     });
     await expect(ask()).rejects.toThrow(/Free AI limit reached/);
   });
@@ -95,7 +110,7 @@ describe("free Google AI calls", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string, init: RequestInit) => {
-        if (url.includes("/gemini-flash-lite-latest:"))
+        if (url.includes("/gemini-3.5-flash-lite:"))
           return new Promise<Response>((_, reject) =>
             init.signal?.addEventListener("abort", () =>
               reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")),
@@ -111,8 +126,8 @@ describe("free Google AI calls", () => {
 
   it("the admin check reports every model with its time", async () => {
     mockGoogle({
-      "gemini-flash-lite-latest": [answer("hello")],
-      "gemini-flash-latest": [failure(404, "no longer available")],
+      "gemini-3.5-flash-lite": [answer("hello")],
+      "gemini-flash-lite-latest": [failure(404, "no longer available")],
     });
     const rows = await probeGemini();
     expect(rows.map((r) => r.model)).toEqual(geminiModels());
@@ -124,6 +139,6 @@ describe("free Google AI calls", () => {
   it("puts the owner's chosen model first", () => {
     vi.stubEnv("GEMINI_MODEL", "gemini-3.8-flash");
     expect(geminiModels()[0]).toBe("gemini-3.8-flash");
-    expect(geminiModels()).toContain("gemini-flash-latest");
+    expect(geminiModels()).toContain("gemini-flash-lite-latest");
   });
 });

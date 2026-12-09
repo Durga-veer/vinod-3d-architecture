@@ -2,15 +2,17 @@
  * All AI calls go to Google Gemini on its free tier, with the key in the `GEMINI_API_KEY`
  * secret (server only; never sent to the browser). Without the key, or once the free daily
  * limit is used up, calls throw and every feature falls back to its non-AI behaviour.
- * Google retires models often, so calls go to the "latest Flash" alias and fall back to the
- * next model when one is gone or has no free quota. `GEMINI_MODEL` can put a model first.
+ * Google retires models often (the 2.5 models are closed to new keys), so calls try the
+ * current models in turn and move on when one is gone, out of free quota or too slow.
+ * `GEMINI_MODEL` can put a model first.
  */
-// Lite first: quickest, and plenty for short replies and captions.
+// Lite first: quickest, and plenty for short replies and captions. The slow
+// "latest" aliases go last.
 const FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
+  "gemini-3.5-flash",
   "gemini-flash-latest",
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
 ];
 const DEFAULT_MAX_TOKENS = 1024;
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -56,22 +58,40 @@ async function post(model: string, body: GeminiBody, timeoutMs: number) {
 
 type Attempt = { ok: true; text: string } | { ok: false; status: number; why: string };
 
+/**
+ * Ways to keep replies quick, tried in order: older models take a zero thinking budget,
+ * newer ones a "minimal" thinking level, and some take neither (then they get extra room).
+ */
+function thinkingVariants(cfg: GenerationConfig): GenerationConfig[] {
+  const { thinkingConfig: _drop, ...plain } = cfg;
+  return [
+    cfg,
+    { ...plain, thinkingConfig: { thinkingLevel: "minimal" } },
+    { ...plain, maxOutputTokens: plain.maxOutputTokens + 2048 },
+  ];
+}
+
+const settingRefused = (status: number, why: string) =>
+  status === 400 && /thinking|invalid argument|unknown name|invalid value/i.test(why);
+
 async function attempt(model: string, body: GeminiBody, timeoutMs: number): Promise<Attempt> {
+  const deadline = Date.now() + timeoutMs;
   try {
-    let r = await post(model, body, timeoutMs);
-    // Some newer models refuse a zero thinking budget: let them think, with room to answer.
-    if (r.status === 400 && /thinking/i.test(r.json.error?.message ?? "")) {
-      const { thinkingConfig: _drop, ...rest } = body.generationConfig;
-      const generationConfig = {
-        ...rest,
-        maxOutputTokens: rest.maxOutputTokens + 2048,
-      } as GenerationConfig;
-      r = await post(model, { ...body, generationConfig }, timeoutMs);
+    let last: Attempt = { ok: false, status: 0, why: "not tried" };
+    for (const generationConfig of thinkingVariants(body.generationConfig)) {
+      const left = deadline - Date.now();
+      if (left < 1_000) break;
+      const r = await post(model, { ...body, generationConfig }, left);
+      if (r.ok) {
+        const text = (r.json.candidates?.[0]?.content?.parts ?? [])
+          .map((p) => p.text ?? "")
+          .join("");
+        return text.trim() ? { ok: true, text } : { ok: false, status: 200, why: "no text" };
+      }
+      last = { ok: false, status: r.status, why: r.json.error?.message ?? `HTTP ${r.status}` };
+      if (!settingRefused(r.status, last.why)) break; // only a refused setting is worth another go
     }
-    if (!r.ok)
-      return { ok: false, status: r.status, why: r.json.error?.message ?? `HTTP ${r.status}` };
-    const text = (r.json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-    return text.trim() ? { ok: true, text } : { ok: false, status: 200, why: "no text" };
+    return last;
   } catch (e) {
     const timedOut = e instanceof Error && /abort|timeout/i.test(`${e.name} ${e.message}`);
     return {
@@ -89,7 +109,8 @@ const tryNext = (a: Exclude<Attempt, { ok: true }>) =>
   a.status === 404 ||
   a.status === 429 ||
   a.status >= 500 ||
-  (a.status === 400 && /not (found|supported)|unsupported|is not available/i.test(a.why));
+  (a.status === 400 && !/api key/i.test(a.why)) ||
+  /no longer available|not (found|supported)|unsupported|is not available/i.test(a.why);
 
 /** Tries each model in turn within the time allowed, sharing the time between them. */
 async function callGemini(body: GeminiBody, timeoutMs: number): Promise<string> {
@@ -129,7 +150,13 @@ export async function probeGemini() {
   );
 }
 
-function config(maxTokens: number) {
+type ThinkingConfig = { thinkingBudget: number } | { thinkingLevel: "minimal" };
+
+function config(maxTokens: number): {
+  maxOutputTokens: number;
+  temperature: number;
+  thinkingConfig?: ThinkingConfig;
+} {
   return {
     maxOutputTokens: maxTokens,
     temperature: 0.4,
