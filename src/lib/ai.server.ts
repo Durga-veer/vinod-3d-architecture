@@ -5,7 +5,13 @@
  * Google retires models often, so calls go to the "latest Flash" alias and fall back to the
  * next model when one is gone or has no free quota. `GEMINI_MODEL` can put a model first.
  */
-const FALLBACK_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+// Lite first: quickest, and plenty for short replies and captions.
+const FALLBACK_MODELS = [
+  "gemini-flash-lite-latest",
+  "gemini-flash-latest",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+];
 const DEFAULT_MAX_TOKENS = 1024;
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -48,42 +54,78 @@ async function post(model: string, body: GeminiBody, timeoutMs: number) {
   return { status: res.status, ok: res.ok, json };
 }
 
-/** Tries each model in turn: a retired model (404) or one without free quota (429) moves on. */
-async function callGemini(body: GeminiBody, timeoutMs: number): Promise<string> {
-  const problems: string[] = [];
-  for (const model of geminiModels()) {
+type Attempt = { ok: true; text: string } | { ok: false; status: number; why: string };
+
+async function attempt(model: string, body: GeminiBody, timeoutMs: number): Promise<Attempt> {
+  try {
     let r = await post(model, body, timeoutMs);
     // Some newer models refuse a zero thinking budget: let them think, with room to answer.
     if (r.status === 400 && /thinking/i.test(r.json.error?.message ?? "")) {
       const { thinkingConfig: _drop, ...rest } = body.generationConfig;
-      r = await post(
-        model,
-        {
-          ...body,
-          generationConfig: {
-            ...rest,
-            maxOutputTokens: rest.maxOutputTokens + 2048,
-          } as GenerationConfig,
-        },
-        timeoutMs,
-      );
+      const generationConfig = {
+        ...rest,
+        maxOutputTokens: rest.maxOutputTokens + 2048,
+      } as GenerationConfig;
+      r = await post(model, { ...body, generationConfig }, timeoutMs);
     }
-    const why = r.json.error?.message ?? `HTTP ${r.status}`;
-    if (r.ok) {
-      const text = (r.json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-      if (text.trim()) return text;
-      problems.push(`${model}: no text`);
-      continue;
-    }
-    problems.push(`${model}: ${why}`);
-    if (r.status === 404 || r.status === 429) continue;
-    if (r.status === 400 && /not (found|supported)|unsupported|is not available/i.test(why))
-      continue;
-    break; // a bad key or a bad request won't get better with another model
+    if (!r.ok)
+      return { ok: false, status: r.status, why: r.json.error?.message ?? `HTTP ${r.status}` };
+    const text = (r.json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+    return text.trim() ? { ok: true, text } : { ok: false, status: 200, why: "no text" };
+  } catch (e) {
+    const timedOut = e instanceof Error && /abort|timeout/i.test(`${e.name} ${e.message}`);
+    return {
+      ok: false,
+      status: 0,
+      why: timedOut ? `no reply within ${Math.round(timeoutMs / 1000)}s` : String(e),
+    };
   }
-  const all = problems.join(" | ");
+}
+
+/** A model worth skipping: retired, out of free quota, unreachable or too slow. */
+const tryNext = (a: Exclude<Attempt, { ok: true }>) =>
+  a.status === 0 ||
+  a.status === 200 ||
+  a.status === 404 ||
+  a.status === 429 ||
+  a.status >= 500 ||
+  (a.status === 400 && /not (found|supported)|unsupported|is not available/i.test(a.why));
+
+/** Tries each model in turn within the time allowed, sharing the time between them. */
+async function callGemini(body: GeminiBody, timeoutMs: number): Promise<string> {
+  const models = geminiModels();
+  const deadline = Date.now() + timeoutMs;
+  const share = Math.max(5_000, Math.floor(timeoutMs / models.length));
+  const problems: string[] = [];
+  for (const model of models) {
+    const left = deadline - Date.now();
+    if (left < 2_000) break;
+    const a = await attempt(model, body, Math.min(share, left));
+    if (a.ok) return a.text;
+    problems.push(`${model}: ${a.why}`);
+    if (!tryNext(a)) break; // a bad key or a bad request won't get better with another model
+  }
+  const all = problems.join(" | ") || "no time left";
   throw new Error(
     /HTTP 429|quota|rate/i.test(all) ? `Free AI limit reached: ${all}` : `Gemini: ${all}`,
+  );
+}
+
+/** Admin check: one tiny question to every model at once, with how long each took. */
+export async function probeGemini() {
+  const body: GeminiBody = {
+    contents: [{ role: "user", parts: [{ text: "Reply with the single word: hello" }] }],
+    generationConfig: config(32),
+  };
+  return Promise.all(
+    geminiModels().map(async (model) => {
+      const started = Date.now();
+      const a = await attempt(model, body, 15_000);
+      const ms = Date.now() - started;
+      return a.ok
+        ? { model, ok: true, ms, detail: a.text.trim().slice(0, 40) }
+        : { model, ok: false, ms, detail: a.why.slice(0, 200) };
+    }),
   );
 }
 
@@ -107,7 +149,7 @@ export async function generateText({
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: config(maxTokens),
     },
-    25_000,
+    22_000, // inside the 25s limit in ai-run.server.ts, so the fallbacks get their turn
   );
 }
 

@@ -79,24 +79,23 @@ export const testFreeAi = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    const { aiConfigured, generateText } = await import("@/lib/ai.server");
+    const { aiConfigured, probeGemini } = await import("@/lib/ai.server");
     if (!aiConfigured())
       return {
-        ok: false as const,
+        ok: false,
         message:
           "No GEMINI_API_KEY on the server. Add it in Cloudflare under Runtime variables and secrets, then press Deploy.",
       };
-    try {
-      const reply = await generateText({
-        system: "Reply in five words or fewer.",
-        prompt: "Say hello to a house builder.",
-        maxTokens: 64,
-      });
-      return { ok: true as const, message: reply.trim() };
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      return { ok: false as const, message: why.replace(/AIza[\w-]+/g, "AIza…").slice(0, 600) };
-    }
+    const models = await probeGemini();
+    const lines = models.map(
+      (m) =>
+        `${m.ok ? "✓" : "✗"} ${m.model} (${(m.ms / 1000).toFixed(1)}s): ${m.detail.replace(/AIza[\w-]+/g, "AIza…")}`,
+    );
+    const working = models.filter((m) => m.ok).length;
+    return {
+      ok: working > 0,
+      message: `${working} of ${models.length} free models answered.\n${lines.join("\n")}`,
+    };
   });
 
 // ---------- settings ----------

@@ -357,9 +357,9 @@ function TestAiButton() {
       {result && (
         <span
           role="status"
-          className={`mt-1 block ${result.ok ? "text-primary" : "text-destructive"}`}
+          className={`mt-1 block whitespace-pre-line ${result.ok ? "text-primary" : "text-destructive"}`}
         >
-          {result.ok ? `Working: "${result.message}"` : `Not working: ${result.message}`}
+          {result.ok ? `Working. ${result.message}` : `Not working. ${result.message}`}
         </span>
       )}
     </span>
