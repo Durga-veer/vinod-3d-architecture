@@ -51,10 +51,9 @@ const MAX_ATTEMPTS = 3;
 const DAY = 86_400_000;
 
 export const siteUrl = () =>
-  (process.env["PUBLIC_SITE_URL"]?.trim() || "https://vinodconstructions.lovable.app").replace(
-    /\/$/,
-    "",
-  );
+  (
+    process.env["PUBLIC_SITE_URL"]?.trim() || "https://vinod-constructions.durgaveer23.workers.dev"
+  ).replace(/\/$/, "");
 
 // ---------- settings ----------
 

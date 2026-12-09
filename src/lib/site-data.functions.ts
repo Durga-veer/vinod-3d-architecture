@@ -58,7 +58,7 @@ export const getPublicSiteData = createServerFn({ method: "GET" }).handler(
     // An empty portfolio keeps the built-in showcase until the owner adds real projects.
     if (portfolio.data && portfolio.data.length > 0) {
       // Photos are private and signed with the server key. Without that key (a checkout
-      // missing Lovable's secrets) show the projects without photos, like a signing error,
+      // missing the server secrets) show the projects without photos, like a signing error,
       // rather than failing the whole homepage.
       let urls: Record<string, string> = {};
       try {

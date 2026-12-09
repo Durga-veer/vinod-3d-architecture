@@ -1,6 +1,6 @@
 /**
  * Sends WhatsApp messages through Meta's Cloud API. Server-only: it reads the secrets
- * WHATSAPP_TOKEN and WHATSAPP_PHONE_ID (set in Lovable Secrets).
+ * WHATSAPP_TOKEN and WHATSAPP_PHONE_ID (set as Cloudflare secrets).
  *
  * Until those secrets exist the sender runs in simulate mode: nothing leaves the server,
  * and the outbox records the message as "simulated" so the whole flow can be tested.

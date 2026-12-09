@@ -1,7 +1,7 @@
 /**
  * A second way to call the 10-minute automation job: an outside scheduler (for example the
  * free cron-job.org) sends `Authorization: Bearer <AUTOMATION_CRON_KEY>`. The key lives in
- * Lovable Secrets, never in the repo. Short keys are refused so a weak key can't be guessed.
+ * Cloudflare secrets, never in the repo. Short keys are refused so a weak key can't be guessed.
  */
 export const MIN_KEY_LENGTH = 32;
 
