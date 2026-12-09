@@ -20,4 +20,4 @@ Open your admin, go to **Automations**. The card **Free AI (Google)** turns gree
 ## Good to know
 - **Free limit:** Google's free tier allows a limited number of AI requests per day, which is plenty for one builder's chats and posts. If it runs out on a busy day, nothing breaks: chats go to you, supervisor notes are saved as typed, and the AI comes back the next day.
 - **Privacy:** on the free tier Google may use what is sent to its AI to improve its products. Don't put anything very private into the admin AI helpers.
-- **Model:** the site uses `gemini-2.5-flash`. If Google ever retires it, add a secret `GEMINI_MODEL` with the new model name. No code change is needed.
+- **Model:** the site uses Google's latest Flash model and moves to another free model by itself if one is retired or its free limit is used up. To pick a model yourself, add a secret `GEMINI_MODEL` with its name.
