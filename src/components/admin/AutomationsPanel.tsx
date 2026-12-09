@@ -8,6 +8,7 @@ import {
   retryMessage,
   runAutomationsNow,
   saveAutomationSettings,
+  testFreeAi,
 } from "@/lib/automations.functions";
 
 type Settings = AutomationOverview["settings"];
@@ -133,6 +134,7 @@ export function AutomationsPanel() {
             {data.connection.ai
               ? "Connected. Chat replies, voice notes and post captions use Google's free AI."
               : "Not connected: add the free Google key (see the guide). Until then chats go to you and notes are saved as typed."}
+            <TestAiButton />
           </Status>
           <Status ok label="Timed messages">
             {data.connection.scheduler
@@ -321,6 +323,46 @@ function Switch({
         className={`absolute top-0.5 h-5 w-5 rounded-full bg-background shadow transition-all ${checked ? "left-[22px]" : "left-0.5"}`}
       />
     </button>
+  );
+}
+
+/** Sends one tiny question to Google and shows exactly what came back. */
+function TestAiButton() {
+  const test = useServerFn(testFreeAi);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await test());
+    } catch (e) {
+      setResult({ ok: false, message: e instanceof Error ? e.message : "Test failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="mt-2 block">
+      <button
+        type="button"
+        onClick={run}
+        disabled={busy}
+        className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-foreground hover:border-primary disabled:opacity-60"
+      >
+        {busy ? "Testing…" : "Test AI"}
+      </button>
+      {result && (
+        <span
+          role="status"
+          className={`mt-1 block ${result.ok ? "text-primary" : "text-destructive"}`}
+        >
+          {result.ok ? `Working: "${result.message}"` : `Not working: ${result.message}`}
+        </span>
+      )}
+    </span>
   );
 }
 

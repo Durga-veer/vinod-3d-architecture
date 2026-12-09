@@ -74,6 +74,31 @@ export const getAutomationOverview = createServerFn({ method: "GET" })
 
 export type AutomationOverview = Awaited<ReturnType<typeof getAutomationOverview>>;
 
+/** Admin only: one tiny request to Google's free AI, with Google's own answer or error. */
+export const testFreeAi = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const { aiConfigured, generateText } = await import("@/lib/ai.server");
+    if (!aiConfigured())
+      return {
+        ok: false as const,
+        message:
+          "No GEMINI_API_KEY on the server. Add it in Cloudflare under Runtime variables and secrets, then press Deploy.",
+      };
+    try {
+      const reply = await generateText({
+        system: "Reply in five words or fewer.",
+        prompt: "Say hello to a house builder.",
+        maxTokens: 64,
+      });
+      return { ok: true as const, message: reply.trim() };
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      return { ok: false as const, message: why.replace(/AIza[\w-]+/g, "AIza…").slice(0, 600) };
+    }
+  });
+
 // ---------- settings ----------
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM, e.g. 21:00");
