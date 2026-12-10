@@ -3943,10 +3943,25 @@ export default function LuxuryScene({ reduced }: { reduced: boolean }) {
         }, 2000);
 
         const clock = new THREE.Clock();
+        // The story follows the scroll on the clock, not per frame: a slow frame used to slow
+        // the follow (the build looked stuck), then the backlog played out in a rush. It eases
+        // in at a steady rate and never moves faster than STORY_SPEED, however hard the scroll.
+        const FOLLOW = 3.7; // per second (the old 0.06 per frame at 60 fps)
+        const STORY_SPEED = 0.28; // most story progress per second
+        let prevNow = 0;
+        const follow = (from: number, to: number, dt: number) => {
+          const step = (to - from) * (1 - Math.exp(-FOLLOW * dt));
+          const max = STORY_SPEED * dt;
+          return from + Math.max(-max, Math.min(max, step));
+        };
         const render = () => {
           const t = reduced ? 0 : clock.getElapsedTime();
-          p += (target - p) * (reduced ? 1 : 0.06);
-          u += (uTarget - u) * (reduced ? 1 : 0.06);
+          const now = performance.now();
+          // after a pause (idle, hidden tab) treat the gap as one normal frame
+          const dt = prevNow ? Math.min(0.05, (now - prevNow) / 1000) : 1 / 60;
+          prevNow = now;
+          p = reduced ? target : follow(p, target, dt);
+          u = reduced ? uTarget : follow(u, uTarget, dt);
           mx += (tmx - mx) * (reduced ? 0 : 0.04);
           my += (tmy - my) * (reduced ? 0 : 0.04);
           lakeTime.value = t;

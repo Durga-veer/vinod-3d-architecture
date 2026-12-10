@@ -32,7 +32,21 @@ export function useSmoothScroll(reduced: boolean) {
       root.style.scrollBehavior = "auto";
       lenis = new LenisCtor({
         autoRaf: true,
-        lerp: 0.09,
+        // a slower, softer glide: a hard flick no longer throws the page far ahead
+        lerp: 0.07,
+        wheelMultiplier: 0.85,
+        virtualScroll: (data) => {
+          if (!data.event.type.includes("wheel") || !lenis) return true;
+          // one wheel event moves at most ~a mouse notch, and a burst of flicks queues up at
+          // most one screen ahead of where the page is (easing off from half a screen), so
+          // it glides at a steady pace instead of racing away
+          data.deltaY = Math.max(-140, Math.min(140, data.deltaY));
+          const ahead = lenis.targetScroll - lenis.animatedScroll;
+          const room = window.innerHeight * 0.5;
+          if (Math.sign(ahead) === Math.sign(data.deltaY) && Math.abs(ahead) > room)
+            data.deltaY *= Math.max(0, 1 - (Math.abs(ahead) - room) / room);
+          return true;
+        },
         // Lenis' own `anchors` option doesn't cancel the native jump (page flashes to the
         // section, then glides from the old spot), so same-page links are handled below.
         allowNestedScroll: true,
