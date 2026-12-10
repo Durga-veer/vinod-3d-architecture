@@ -164,7 +164,12 @@ function ProjectModal({ project, onClose }: { project: Project; onClose: () => v
       >
         <div className="relative aspect-video">
           {project.img ? (
-            <img src={project.img} alt={project.title} className="h-full w-full object-cover" />
+            <img
+              src={project.img}
+              alt={project.title}
+              decoding="async"
+              className="h-full w-full object-cover"
+            />
           ) : (
             <div aria-hidden className="h-full w-full bg-card" />
           )}

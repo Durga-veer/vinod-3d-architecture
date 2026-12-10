@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createUser, emptySupabaseDb, stripPlatformExtensions, testDb } from "@/test/db";
 
 const SETUP = join(process.cwd(), "docs/free-hosting/supabase-setup.sql");
+const SPEED = join(process.cwd(), "docs/free-hosting/speed-indexes.sql");
 
 describe("free Supabase setup script", () => {
   it("is up to date with the migrations", () => {
@@ -49,6 +50,16 @@ describe("free Supabase setup script", () => {
         and privilege_type <> 'MAINTAIN' order by 1, 2, 3`;
     const lovable = await testDb();
     expect((await db.query(grantsSql)).rows).toEqual((await lovable.query(grantsSql)).rows);
+
+    // every speed index in docs/free-hosting/speed-indexes.sql is created
+    const wanted = [...readFileSync(SPEED, "utf8").matchAll(/INDEX IF NOT EXISTS (\w+)/g)].map(
+      (m) => m[1],
+    );
+    expect(wanted.length).toBeGreaterThan(5);
+    const idx = await db.query<{ indexname: string }>(
+      "select indexname from pg_indexes where schemaname = 'public'",
+    );
+    for (const n of wanted) expect(idx.rows.map((r) => r.indexname)).toContain(n);
 
     const owner = await createUser(db, "owner@example.test");
     const client = await createUser(db, "client@example.test");

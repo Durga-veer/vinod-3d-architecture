@@ -32,6 +32,7 @@ import {
 } from "@/lib/messaging/meta";
 import { sendTemplate, sendText, whatsappConfigured } from "@/lib/messaging/whatsapp.server";
 import { waNumber } from "@/lib/whatsapp";
+import { cached, CACHE } from "@/lib/cache";
 import { quoteTotals } from "@/lib/quote-math";
 import { createDraftQuote, leadArea } from "@/lib/quotes.functions";
 import { startProjectFromQuote } from "@/lib/projects.functions";
@@ -171,7 +172,6 @@ async function progressSummary(projectId: string) {
 export async function flush(limit = 30) {
   const settings = await loadSettings();
   await recoverStuck();
-  const optOuts = new Map<string, boolean>();
   const { data: due } = await db
     .from("outbound_messages")
     .select("*")
@@ -179,8 +179,13 @@ export async function flush(limit = 30) {
     .lte("scheduled_for", new Date().toISOString())
     .order("scheduled_for", { ascending: true })
     .limit(limit);
+  const rows = due ?? [];
+  const facts = await flushFacts(rows);
+  // last-contact stamps are written once for the whole batch after the loop
+  const contactedConvs = new Set<string>();
+  const contactedLeads = new Set<string>();
   let sent = 0;
-  for (const row of due ?? []) {
+  for (const row of rows) {
     const { data: claimed } = await db
       .from("outbound_messages")
       // scheduled_for records the claim time, so a send cut off midway can be found and retried
@@ -205,12 +210,7 @@ export async function flush(limit = 30) {
       continue;
     }
     if (row.lead_id) {
-      const { data: lead } = await db
-        .from("enquiry_leads")
-        .select("opted_out")
-        .eq("id", row.lead_id)
-        .maybeSingle();
-      if (lead?.opted_out) {
+      if (facts.leads.get(row.lead_id)?.opted_out) {
         await finish({ status: "skipped", error: "Contact opted out" });
         continue;
       }
@@ -222,14 +222,12 @@ export async function flush(limit = 30) {
     // STOP covers every message to that number (payments, progress, quotes), not just leads.
     // The owner's own replies and site-diary acknowledgements still go through.
     if (!["manual_reply", "site_diary", "opt_out"].includes(row.automation)) {
-      const key = row.to_phone.replace(/\D/g, "").slice(-10);
-      if (!optOuts.has(key)) optOuts.set(key, await phoneOptedOut(row.to_phone));
-      if (optOuts.get(key)) {
+      if (facts.optedOut.get(phoneKey(row.to_phone))) {
         await finish({ status: "skipped", error: "Contact sent STOP" });
         continue;
       }
     }
-    const stale = await noLongerApplies(row);
+    const stale = noLongerApplies(row, facts);
     if (stale) {
       await finish({ status: "skipped", error: stale });
       continue;
@@ -255,16 +253,8 @@ export async function flush(limit = 30) {
         body: (body ?? "").slice(0, 4000),
         error: null,
       });
-      if (row.conversation_id)
-        await db
-          .from("conversations")
-          .update({ last_outbound_at: new Date().toISOString() })
-          .eq("id", row.conversation_id);
-      if (row.lead_id)
-        await db
-          .from("enquiry_leads")
-          .update({ last_contact_at: new Date().toISOString() })
-          .eq("id", row.lead_id);
+      if (row.conversation_id) contactedConvs.add(row.conversation_id);
+      if (row.lead_id) contactedLeads.add(row.lead_id);
     } else if (res.retryable && row.attempts + 1 < MAX_ATTEMPTS) {
       await finish({
         status: "queued",
@@ -275,7 +265,75 @@ export async function flush(limit = 30) {
       await finish({ status: "failed", error: res.error });
     }
   }
+  const now = new Date().toISOString();
+  await Promise.all([
+    contactedConvs.size
+      ? db
+          .from("conversations")
+          .update({ last_outbound_at: now })
+          .in("id", [...contactedConvs])
+      : null,
+    contactedLeads.size
+      ? db
+          .from("enquiry_leads")
+          .update({ last_contact_at: now })
+          .in("id", [...contactedLeads])
+      : null,
+  ]);
   return sent;
+}
+
+type FlushRow = {
+  automation: string;
+  to_phone: string | null;
+  lead_id: string | null;
+  quote_id: string | null;
+  payment_id: string | null;
+};
+
+type FlushFacts = {
+  leads: Map<string, { opted_out: boolean; status: string }>;
+  quotes: Map<string, string>;
+  payments: Map<string, string | null>;
+  optedOut: Map<string, boolean>;
+};
+
+const phoneKey = (phone: string) => phone.replace(/\D/g, "").slice(-10);
+const uniq = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+
+/**
+ * Everything flush() checks before sending, read for the whole batch at once: one query each
+ * for leads, quotes and payments, and the STOP checks for every number in parallel.
+ */
+async function flushFacts(rows: FlushRow[]): Promise<FlushFacts> {
+  const leadIds = uniq(rows.map((r) => r.lead_id));
+  const quoteIds = uniq(rows.map((r) => (r.automation === "quote_chase" ? r.quote_id : null)));
+  const paymentIds = uniq(
+    rows.map((r) => (r.automation === "payment_reminders" ? r.payment_id : null)),
+  );
+  const phones = uniq(
+    rows.map((r) =>
+      r.to_phone && !["manual_reply", "site_diary", "opt_out"].includes(r.automation)
+        ? r.to_phone
+        : null,
+    ),
+  );
+  const [leads, quotes, payments, optOuts] = await Promise.all([
+    leadIds.length
+      ? db.from("enquiry_leads").select("id, opted_out, status").in("id", leadIds)
+      : { data: [] },
+    quoteIds.length ? db.from("quotes").select("id, status").in("id", quoteIds) : { data: [] },
+    paymentIds.length
+      ? db.from("project_payments").select("id, paid_on").in("id", paymentIds)
+      : { data: [] },
+    Promise.all(uniq(phones.map(phoneKey)).map(async (k) => [k, await phoneOptedOut(k)] as const)),
+  ]);
+  return {
+    leads: new Map((leads.data ?? []).map((l) => [l.id, l])),
+    quotes: new Map((quotes.data ?? []).map((q) => [q.id, q.status])),
+    payments: new Map((payments.data ?? []).map((p) => [p.id, p.paid_on])),
+    optedOut: new Map(optOuts),
+  };
 }
 
 /** Messages left in "sending" (a run cut off midway) go back in the queue after 10 minutes. */
@@ -287,23 +345,29 @@ async function recoverStuck() {
     .eq("status", "sending")
     .lt("scheduled_for", cutoff)
     .limit(50);
-  for (const r of stuck ?? []) {
-    const retry = r.attempts < MAX_ATTEMPTS;
-    await db
-      .from("outbound_messages")
-      .update(
-        retry
-          ? { status: "queued", scheduled_for: new Date().toISOString() }
-          : { status: "failed", error: "Sending was interrupted" },
-      )
-      .eq("id", r.id)
-      .eq("status", "sending");
-  }
+  const rows = stuck ?? [];
+  const retry = rows.filter((r) => r.attempts < MAX_ATTEMPTS).map((r) => r.id);
+  const giveUp = rows.filter((r) => r.attempts >= MAX_ATTEMPTS).map((r) => r.id);
+  await Promise.all([
+    retry.length
+      ? db
+          .from("outbound_messages")
+          .update({ status: "queued", scheduled_for: new Date().toISOString() })
+          .in("id", retry)
+          .eq("status", "sending")
+      : null,
+    giveUp.length
+      ? db
+          .from("outbound_messages")
+          .update({ status: "failed", error: "Sending was interrupted" })
+          .in("id", giveUp)
+          .eq("status", "sending")
+      : null,
+  ]);
 }
 
 /** Has this number replied STOP (and not START since)? Read from their WhatsApp history. */
-async function phoneOptedOut(phone: string): Promise<boolean> {
-  const tail = phone.replace(/\D/g, "").slice(-10);
+async function phoneOptedOut(tail: string): Promise<boolean> {
   if (tail.length < 10) return false;
   const { data: convs } = await db
     .from("conversations")
@@ -329,32 +393,17 @@ async function phoneOptedOut(phone: string): Promise<boolean> {
 }
 
 /** A reminder queued for the morning may be out of date by then: paid, accepted, closed. */
-async function noLongerApplies(row: {
-  automation: string;
-  payment_id: string | null;
-  quote_id: string | null;
-  lead_id: string | null;
-}): Promise<string | null> {
+function noLongerApplies(row: FlushRow, facts: FlushFacts): string | null {
   if (row.automation === "payment_reminders" && row.payment_id) {
-    const { data } = await db
-      .from("project_payments")
-      .select("paid_on")
-      .eq("id", row.payment_id)
-      .maybeSingle();
-    if (!data || data.paid_on) return "Already paid";
+    const paid = facts.payments.get(row.payment_id);
+    if (paid === undefined || paid) return "Already paid";
   }
   if (row.automation === "quote_chase" && row.quote_id) {
-    const { data } = await db.from("quotes").select("status").eq("id", row.quote_id).maybeSingle();
-    if (!data || data.status !== "sent") return "Quote already decided";
+    if (facts.quotes.get(row.quote_id) !== "sent") return "Quote already decided";
   }
   if (row.automation === "lead_followup" && row.lead_id) {
-    const { data } = await db
-      .from("enquiry_leads")
-      .select("status")
-      .eq("id", row.lead_id)
-      .maybeSingle();
-    if (!data || (data.status !== "new" && data.status !== "contacted"))
-      return "Lead already moved on";
+    const status = facts.leads.get(row.lead_id)?.status;
+    if (status !== "new" && status !== "contacted") return "Lead already moved on";
   }
   return null;
 }
@@ -761,25 +810,36 @@ export async function onNewLead(leadId: string) {
 const RANK: Record<string, number> = { simulated: 0, sending: 0, sent: 1, delivered: 2, read: 3 };
 
 export async function applyStatuses(statuses: StatusUpdate[]) {
+  const ids = uniq(statuses.map((s) => s.id));
+  if (ids.length === 0) return;
+  const { data } = await db
+    .from("outbound_messages")
+    .select("id, status, provider_id")
+    .in("provider_id", ids);
+  const current = new Map((data ?? []).map((r) => [r.provider_id, { ...r }]));
+  const patches = new Map<string, OutboxUpdate>();
+  // receipts arrive in order (sent, delivered, read); keep the furthest one per message
   for (const s of statuses) {
-    const { data: row } = await db
-      .from("outbound_messages")
-      .select("id, status")
-      .eq("provider_id", s.id)
-      .maybeSingle();
+    const row = current.get(s.id);
     if (!row) continue;
     if (s.status === "failed") {
-      await db
-        .from("outbound_messages")
-        .update({ status: "failed", error: s.error })
-        .eq("id", row.id);
+      patches.set(row.id, { status: "failed", error: s.error });
+      row.status = "failed";
     } else if ((RANK[s.status] ?? 0) > (RANK[row.status] ?? 0)) {
-      await db.from("outbound_messages").update({ status: s.status }).eq("id", row.id);
+      patches.set(row.id, { status: s.status });
+      row.status = s.status;
     }
   }
+  await Promise.all(
+    [...patches].map(([id, patch]) => db.from("outbound_messages").update(patch).eq("id", id)),
+  );
 }
 
-async function loadFacts(): Promise<SiteFacts> {
+function loadFacts(): Promise<SiteFacts> {
+  return cached(CACHE.siteFacts, 5 * 60_000, readFacts);
+}
+
+async function readFacts(): Promise<SiteFacts> {
   const [settings, rates] = await Promise.all([
     db
       .from("site_settings")

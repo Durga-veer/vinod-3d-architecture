@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { optimistic } from "@/lib/optimistic";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -324,14 +325,26 @@ function AdminDashboardPage() {
                       <select
                         aria-label={`Status for ${lead.name}`}
                         value={lead.status}
-                        onChange={async (e) => {
-                          await setLeadStatus({
-                            data: {
-                              id: lead.id,
-                              status: e.target.value as "new" | "contacted" | "quoted" | "closed",
-                            },
-                          });
-                          await queryClient.invalidateQueries({ queryKey: ["admin-leads"] });
+                        onChange={(e) => {
+                          const status = e.target.value as
+                            "new" | "contacted" | "quoted" | "closed";
+                          type Leads = NonNullable<typeof leadsQuery.data>;
+                          optimistic<Leads>(
+                            queryClient,
+                            ["admin-leads"],
+                            (d) =>
+                              !d.isAdmin
+                                ? d
+                                : {
+                                    ...d,
+                                    leads: d.leads.map((l) =>
+                                      l.id === lead.id ? { ...l, status } : l,
+                                    ),
+                                  },
+                            () => setLeadStatus({ data: { id: lead.id, status } }),
+                          ).catch(() =>
+                            window.alert("Couldn't change the status. Please try again."),
+                          );
                         }}
                         className="field py-1.5 text-xs"
                       >
@@ -480,15 +493,28 @@ function AdminDashboardPage() {
                         <select
                           aria-label={`Stage for ${p.title}`}
                           value={p.stage}
-                          onChange={async (e) => {
-                            await updateStage({
-                              data: {
-                                id: p.id,
-                                stage: e.target.value as (typeof PROJECT_STAGES)[number],
-                                summary: p.summary ?? "",
-                              },
-                            });
-                            await queryClient.invalidateQueries({ queryKey: ["admin-projects"] });
+                          onChange={(e) => {
+                            const stage = e.target.value as (typeof PROJECT_STAGES)[number];
+                            type Projects = NonNullable<typeof projectsQuery.data>;
+                            optimistic<Projects>(
+                              queryClient,
+                              ["admin-projects"],
+                              (d) =>
+                                !d.isAdmin
+                                  ? d
+                                  : {
+                                      ...d,
+                                      projects: d.projects.map((x) =>
+                                        x.id === p.id ? { ...x, stage } : x,
+                                      ),
+                                    },
+                              () =>
+                                updateStage({
+                                  data: { id: p.id, stage, summary: p.summary ?? "" },
+                                }),
+                            ).catch(() =>
+                              window.alert("Couldn't change the stage. Please try again."),
+                            );
                           }}
                           className="field py-1.5 text-xs"
                         >

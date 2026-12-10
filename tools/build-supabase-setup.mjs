@@ -64,7 +64,9 @@ for (const f of files) {
   const sql = readFileSync(join(dir, f), "utf8").trim();
   out += `\n-- ===== ${f} =====\n${sql ? `${sql}${sql.endsWith(";") ? "" : ";"}\n` : "-- (empty)\n"}`;
 }
-out += `${EXTRA}\nCOMMIT;\n`;
+// Indexes added after the move to free hosting (kept out of the Lovable-managed migrations).
+const speed = readFileSync(join(root, "docs/free-hosting/speed-indexes.sql"), "utf8").trim();
+out += `${EXTRA}\n-- ===== docs/free-hosting/speed-indexes.sql =====\n${speed}\n\nCOMMIT;\n`;
 
 mkdirSync(join(root, "docs/free-hosting"), { recursive: true });
 writeFileSync(join(root, "docs/free-hosting/supabase-setup.sql"), out);

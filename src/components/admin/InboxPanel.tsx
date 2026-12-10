@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { optimistic } from "@/lib/optimistic";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import {
@@ -94,6 +95,7 @@ export function InboxPanel() {
 }
 
 type Convo = Awaited<ReturnType<typeof listConversations>>[number];
+type Message = Awaited<ReturnType<typeof getConversation>>[number];
 
 function Thread({ id, convo }: { id: string; convo: Convo | undefined }) {
   const queryClient = useQueryClient();
@@ -113,6 +115,15 @@ function Thread({ id, convo }: { id: string; convo: Convo | undefined }) {
     await queryClient.invalidateQueries({ queryKey: ["admin-thread", id] });
   };
 
+  // flip a switch on this chat in the inbox list at once, then save it
+  const setFlag = (patch: { ai_paused?: boolean; needs_owner?: boolean }) =>
+    optimistic<Convo[]>(
+      queryClient,
+      ["admin-inbox"],
+      (list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      () => update({ data: { id, ...patch } }),
+    ).catch((err) => setError(err instanceof Error ? err.message : "Couldn't save."));
+
   const windowOpen =
     !!convo?.last_inbound_at &&
     Date.now() - new Date(convo.last_inbound_at).getTime() < 24 * 3_600_000;
@@ -122,11 +133,28 @@ function Thread({ id, convo }: { id: string; convo: Convo | undefined }) {
     if (!text.trim()) return;
     setBusy(true);
     setError(null);
+    const sent = text;
+    setText("");
     try {
-      await reply({ data: { id, text } });
-      setText("");
-      await refresh();
+      // the reply shows in the thread straight away, marked as sending, until WhatsApp confirms
+      await optimistic<Message[]>(
+        queryClient,
+        ["admin-thread", id],
+        (msgs) => [
+          ...msgs,
+          {
+            id: `pending-${Date.now()}`,
+            from: "us",
+            text: sent,
+            at: new Date().toISOString(),
+            meta: "sending…",
+          },
+        ],
+        () => reply({ data: { id, text: sent } }),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["admin-inbox"] });
     } catch (err) {
+      setText(sent);
       setError(err instanceof Error ? err.message : "Couldn't send.");
     } finally {
       setBusy(false);
@@ -140,10 +168,7 @@ function Thread({ id, convo }: { id: string; convo: Convo | undefined }) {
         <div className="flex flex-wrap gap-2 text-xs">
           <button
             type="button"
-            onClick={async () => {
-              await update({ data: { id, ai_paused: !convo?.ai_paused } });
-              await refresh();
-            }}
+            onClick={() => void setFlag({ ai_paused: !convo?.ai_paused })}
             className="rounded-md border border-border px-3 py-1 hover:border-primary"
           >
             {convo?.ai_paused ? "Let AI reply again" : "I'll take over (stop AI)"}
@@ -151,10 +176,7 @@ function Thread({ id, convo }: { id: string; convo: Convo | undefined }) {
           {convo?.needs_owner && (
             <button
               type="button"
-              onClick={async () => {
-                await update({ data: { id, needs_owner: false } });
-                await refresh();
-              }}
+              onClick={() => void setFlag({ needs_owner: false })}
               className="rounded-md border border-border px-3 py-1 hover:border-primary"
             >
               Mark handled

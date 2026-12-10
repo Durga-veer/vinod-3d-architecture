@@ -524,7 +524,13 @@ function PortfolioForm({ draft, onDone }: { draft: Draft; onDone: () => void }) 
         <span className="text-muted-foreground">Photo (JPG, PNG or WebP, up to 5 MB)</span>
         <div className="flex flex-wrap items-center gap-3">
           {d.imageUrl && (
-            <img src={d.imageUrl} alt="" className="h-20 w-28 rounded-md object-cover" />
+            <img
+              src={d.imageUrl}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="h-20 w-28 rounded-md object-cover"
+            />
           )}
           <input
             type="file"

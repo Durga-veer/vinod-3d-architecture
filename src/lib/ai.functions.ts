@@ -158,30 +158,33 @@ export const askSiteAssistant = createServerFn({ method: "POST" })
     if (data.messages.length === 0) throw new Error("Please type a question.");
 
     const { createPublicSupabase } = await import("@/lib/public-supabase");
-    const db = createPublicSupabase();
-    const [settings, rates] = await Promise.all([
-      db
-        .from("site_settings")
-        .select("phone_label, show_ghmc_badge, show_warranty_badge")
-        .eq("id", 1)
-        .maybeSingle(),
-      db.from("rate_cards").select("project_type, rate_lo, rate_hi"),
-    ]);
-    const facts = {
-      phoneLabel: settings.data?.phone_label ?? DEFAULT_SITE_DATA.phoneLabel,
-      showGhmcBadge: settings.data?.show_ghmc_badge ?? false,
-      showWarrantyBadge: settings.data?.show_warranty_badge ?? false,
-      rates: Object.fromEntries(
-        (rates.data?.length
-          ? rates.data
-              .filter((r) => isRateKey(r.project_type))
-              .map((r) => [r.project_type, { lo: r.rate_lo, hi: r.rate_hi }])
-          : Object.entries(DEFAULT_SITE_DATA.rates).map(([k, r]) => [
-              k,
-              { lo: r.lo, hi: r.hi },
-            ])) as [string, { lo: number; hi: number }][],
-      ),
-    };
+    const { cached, CACHE } = await import("@/lib/cache");
+    const facts = await cached(CACHE.siteFacts, 5 * 60_000, async () => {
+      const db = createPublicSupabase();
+      const [settings, rates] = await Promise.all([
+        db
+          .from("site_settings")
+          .select("phone_label, show_ghmc_badge, show_warranty_badge")
+          .eq("id", 1)
+          .maybeSingle(),
+        db.from("rate_cards").select("project_type, rate_lo, rate_hi"),
+      ]);
+      return {
+        phoneLabel: settings.data?.phone_label ?? DEFAULT_SITE_DATA.phoneLabel,
+        showGhmcBadge: settings.data?.show_ghmc_badge ?? false,
+        showWarrantyBadge: settings.data?.show_warranty_badge ?? false,
+        rates: Object.fromEntries(
+          (rates.data?.length
+            ? rates.data
+                .filter((r) => isRateKey(r.project_type))
+                .map((r) => [r.project_type, { lo: r.rate_lo, hi: r.rate_hi }])
+            : Object.entries(DEFAULT_SITE_DATA.rates).map(([k, r]) => [
+                k,
+                { lo: r.lo, hi: r.hi },
+              ])) as [string, { lo: number; hi: number }][],
+        ),
+      };
+    });
 
     const { runAi } = await ai();
 
